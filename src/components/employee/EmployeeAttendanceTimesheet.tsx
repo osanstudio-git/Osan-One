@@ -281,11 +281,11 @@ export function EmployeeAttendanceTimesheet({
               shiftDurationText = `${mins}m`;
             }
 
-            // Flexible 9-Hour Workday for Sanad & branch staff:
-            // If totalMinutesWorked reaches the required shift hours (9h normal, or 7h on Thursday for Asas),
+            // Flexible 8.5-Hour Workday for Sanad & branch staff:
+            // If totalMinutesWorked reaches the required shift hours (8.5h = 510m, or 7h = 420m on Thursday for Asas),
             // confirm the status as 'present' (Completed Shift / On Time)
             const isAsasComp = (companyName || '').toLowerCase().includes('asas') || (companyName || '').toLowerCase().includes('sanad');
-            const targetMins = (isAsasComp && dateObj.getDay() === 4) ? 420 : (isAsasComp ? 540 : 480);
+            const targetMins = (isAsasComp && dateObj.getDay() === 4) ? 420 : (isAsasComp ? 510 : 480);
             if (isAsasComp && totalMinutesWorked >= targetMins) {
               status = 'present';
             }

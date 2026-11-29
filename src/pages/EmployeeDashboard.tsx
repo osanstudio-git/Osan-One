@@ -638,7 +638,7 @@ export function EmployeeDashboard() {
       shiftStart = '12:00';
       shiftEnd = '20:00';
     } else {
-      shiftStart = '08:00';
+      shiftStart = '08:30';
       shiftEnd = '17:00';
     }
   }
@@ -658,7 +658,7 @@ export function EmployeeDashboard() {
 
     if (effectiveCheckIn) {
       if (isFlexible) {
-        const requiredHours = isThursday ? 7 : 9;
+        const requiredHours = isThursday ? 7 : 8.5;
         start = new Date(effectiveCheckIn);
         end = new Date(effectiveCheckIn.getTime() + requiredHours * 60 * 60 * 1000);
         displayStart = start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -693,7 +693,7 @@ export function EmployeeDashboard() {
       <div className="w-full max-w-md mt-6 sm:mt-8 px-2 sm:px-0">
         <div className="flex justify-between text-[11px] sm:text-xs text-slate-500 dark:text-gray-400 font-bold mb-2 px-1">
           <span translate="no">{displayStart} ({effectiveCheckIn ? (t('punchInCol') || 'Punch In') : t('shiftStart')})</span>
-          <span translate="no">{displayEnd} ({isFlexible && effectiveCheckIn ? (isThursday ? '7h Target' : '9h Target') : t('shiftEnd')})</span>
+          <span translate="no">{displayEnd} ({isFlexible && effectiveCheckIn ? (isThursday ? '7h Target' : '8.5h Target') : t('shiftEnd')})</span>
         </div>
         <div className="h-2.5 sm:h-3 w-full bg-slate-200 dark:bg-slate-900 border border-slate-300 dark:border-white/10 rounded-full overflow-hidden shadow-inner">
           <div
@@ -774,7 +774,7 @@ export function EmployeeDashboard() {
                     }`}
                 >
                   <span className="flex items-center gap-1">☀️ Morning Shift</span>
-                  <span className="text-[10px] font-semibold opacity-75">08:00 AM – 05:00 PM</span>
+                  <span className="text-[10px] font-semibold opacity-75">08:30 AM – 05:00 PM</span>
                 </button>
 
                 <button
@@ -805,7 +805,7 @@ export function EmployeeDashboard() {
                 ? 'Thursday Shift: 08:00 AM – 03:00 PM'
                 : selectedShift === 'evening'
                   ? 'Active: Evening Shift (12:00 PM – 08:00 PM)'
-                  : 'Active: Morning Shift (08:00 AM – 05:00 PM)'}
+                  : 'Active: Morning Shift (08:30 AM – 05:00 PM)'}
             </span>
           </div>
         )}

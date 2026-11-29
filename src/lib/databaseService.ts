@@ -1775,8 +1775,8 @@ export async function recordPunchInDb(
           // Sun–Wed Evening: 12:00 PM – 08:00 PM (15m grace -> 12:15 PM)
           isLate = now.getHours() > 12 || (now.getHours() === 12 && now.getMinutes() > 15);
         } else {
-          // Sun–Wed Morning: 08:00 AM – 05:00 PM (15m grace -> 08:15 AM)
-          isLate = now.getHours() > 8 || (now.getHours() === 8 && now.getMinutes() > 15);
+          // Sun–Wed Morning: 08:30 AM – 05:00 PM (15m grace -> 08:45 AM)
+          isLate = now.getHours() > 8 || (now.getHours() === 8 && now.getMinutes() > 45);
         }
       } else {
         // Standard Corporate: 08:30 AM (15m grace window -> 08:45 AM)

@@ -868,9 +868,9 @@ export function HrEmployeeProfile() {
             shiftDurationText = `${mins}m`;
           }
 
-          // Flexible 9-Hour Target Rule (Sanad / Branches):
+          // Flexible 8.5-Hour Target Rule (Sanad / Branches):
           const isAsasComp = (employee?.company || '').toLowerCase().includes('asas') || (employee?.company || '').toLowerCase().includes('sanad');
-          const targetMins = (isAsasComp && dateObj.getDay() === 4) ? 420 : (isAsasComp ? 540 : 480);
+          const targetMins = (isAsasComp && dateObj.getDay() === 4) ? 420 : (isAsasComp ? 510 : 480);
           if (isAsasComp && totalMinutesWorked >= targetMins) {
             status = 'present';
           }
