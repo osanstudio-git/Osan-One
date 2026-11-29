@@ -88,6 +88,7 @@ export interface User {
   swift_code?: string;
   branch_name?: string;
   documents: Array<{ id: string; name: string; type: string; expiryDate?: string; number?: string; visaType?: 'Work Visa' | 'Visit Visa'; attachedFile?: string }>;
+  allow_remote_checkout?: boolean;
 }
 
 export interface AttendanceLog {

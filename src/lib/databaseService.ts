@@ -927,6 +927,7 @@ export async function updateEmployeeInDb(employeeId: string, updates: Partial<Us
     if (updates.branch_name !== undefined) payload.branch_name = updates.branch_name;
     if (updates.housing_status !== undefined) payload.housing_status = updates.housing_status;
     if (updates.accommodation_details !== undefined) payload.accommodation_details = updates.accommodation_details;
+    if (updates.allow_remote_checkout !== undefined) payload.allow_remote_checkout = updates.allow_remote_checkout;
 
     let { error } = await supabase
       .from('users')

@@ -7,11 +7,12 @@ import { X, MapPin } from 'lucide-react';
 
 interface PunchRingProps {
   isCheckedIn: boolean;
-  onPunch: (ip?: string) => Promise<void>;
+  onPunch: (ip?: string, details?: { isRemote?: boolean; latitude?: number; longitude?: number }) => Promise<void>;
   disabledMessage?: string | null;
   companySettings?: CompanySettings | null;
   companyName?: string | null;
   companyId?: string | null;
+  allowRemoteCheckout?: boolean;
 }
 
 export function PunchRing({
@@ -20,7 +21,8 @@ export function PunchRing({
   disabledMessage,
   companySettings,
   companyName,
-  companyId
+  companyId,
+  allowRemoteCheckout
 }: PunchRingProps) {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +77,8 @@ export function PunchRing({
         longitude: activeSettings?.office_longitude,
         ip: activeSettings?.office_ip,
         officeName: companyName,
+        allowRemoteCheckout: allowRemoteCheckout,
+        isCheckout: isCheckedIn
       });
 
       if (!locationRes.success) {
@@ -82,7 +86,11 @@ export function PunchRing({
         return;
       }
       
-      await onPunch(locationRes.ip);
+      await onPunch(locationRes.ip, {
+        isRemote: locationRes.isRemote,
+        latitude: locationRes.latitude,
+        longitude: locationRes.longitude
+      });
     } catch (err: any) {
       setError(err?.message || "An unexpected error occurred during verification");
     } finally {

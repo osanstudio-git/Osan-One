@@ -309,6 +309,7 @@ export function HrEmployeeProfile() {
     join_date: '',
     base_salary: 800,
     allowances: 150,
+    allow_remote_checkout: false,
   });
 
   useEffect(() => {
@@ -320,6 +321,7 @@ export function HrEmployeeProfile() {
   const openJobModal = () => {
     if (!employee) return;
     const currentCompId = employee.company_id || (companiesList.find(c => c.name === employee.company)?.id) || '';
+    const isRemoteAllowed = !!(employee.allow_remote_checkout || (employee.id && localStorage.getItem(`osan_remote_checkout_${employee.id}`) === 'true'));
     setJobForm({
       company_id: currentCompId,
       job_title: employee.job_title || '',
@@ -328,6 +330,7 @@ export function HrEmployeeProfile() {
       join_date: (employee.join_date || '').split('T')[0],
       base_salary: employee.base_salary || 800,
       allowances: employee.allowances || 150,
+      allow_remote_checkout: isRemoteAllowed,
     });
     setIsJobModalOpen(true);
   };
@@ -339,16 +342,19 @@ export function HrEmployeeProfile() {
     try {
       const selectedComp = companiesList.find(c => c.id === jobForm.company_id);
       const newCompanyName = selectedComp?.name || employee.company;
+      localStorage.setItem(`osan_remote_checkout_${employee.id}`, jobForm.allow_remote_checkout ? 'true' : 'false');
       const updated = {
         ...employee,
         ...jobForm,
         company: newCompanyName,
-        company_id: jobForm.company_id || employee.company_id
+        company_id: jobForm.company_id || employee.company_id,
+        allow_remote_checkout: jobForm.allow_remote_checkout,
       };
       setEmployee(updated);
       await updateEmployeeInDb(employee.id, {
         ...jobForm,
-        company_id: jobForm.company_id
+        company_id: jobForm.company_id,
+        allow_remote_checkout: jobForm.allow_remote_checkout,
       });
       setIsJobModalOpen(false);
     } catch (err) {
@@ -1519,6 +1525,18 @@ export function HrEmployeeProfile() {
                 <div>
                   <span className="text-slate-500 dark:text-gray-400 text-xs block mb-1">Join Date (Labor History)</span>
                   <span className="text-slate-900 dark:text-white font-semibold">{employee.join_date}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-gray-400 text-xs block mb-1">Field / Off-Site Policy</span>
+                  {(employee.allow_remote_checkout || (employee.id && localStorage.getItem(`osan_remote_checkout_${employee.id}`) === 'true')) ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                      <MapPin className="w-3 h-3" /> Remote / Field Checkout Allowed
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 dark:text-gray-400 font-semibold text-xs">
+                      Standard (Office Geofence Only)
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -2921,6 +2939,26 @@ export function HrEmployeeProfile() {
                     className="w-full bg-slate-50 dark:bg-white/5 border border-slate-300 dark:border-white/10 rounded-xl px-3 py-2 text-slate-900 dark:text-white text-xs font-bold outline-none focus:border-primary"
                   />
                 </div>
+              </div>
+
+              {/* Field Work / Remote Checkout Policy */}
+              <div className="p-3.5 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-2xl flex items-start gap-3 mt-1">
+                <input
+                  type="checkbox"
+                  id="allow_remote_checkout"
+                  checked={jobForm.allow_remote_checkout}
+                  onChange={(e) => setJobForm({ ...jobForm, allow_remote_checkout: e.target.checked })}
+                  className="w-4 h-4 mt-0.5 rounded text-primary border-slate-300 dark:border-white/20 focus:ring-primary cursor-pointer shrink-0"
+                />
+                <label htmlFor="allow_remote_checkout" className="cursor-pointer select-none">
+                  <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-primary" />
+                    <span>Allow Remote / Field Checkout</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5 leading-relaxed">
+                    Permits employee to check out off-site (from client offices, external work sites, or field visits) without office geofencing. Morning check-in still verifies office attendance, and check-out records their exact GPS coordinates.
+                  </p>
+                </label>
               </div>
 
               <div className="flex gap-3 pt-4 border-t border-slate-200 dark:border-white/10 justify-end">

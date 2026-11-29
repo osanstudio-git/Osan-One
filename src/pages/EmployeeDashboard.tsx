@@ -286,7 +286,7 @@ export function EmployeeDashboard() {
 
 
 
-  const handlePunch = async (_verifiedIp?: string) => {
+  const handlePunch = async (_verifiedIp?: string, _details?: { isRemote?: boolean; latitude?: number; longitude?: number }) => {
     await new Promise(r => setTimeout(r, 600));
 
     const nowTime = new Date();
@@ -734,6 +734,11 @@ export function EmployeeDashboard() {
                 <MapPin className="w-2.5 h-2.5" /> {t('geoActive')}
               </span>
             ) : null}
+            {(profile?.allow_remote_checkout || (profile?.id && localStorage.getItem(`osan_remote_checkout_${profile.id}`) === 'true')) ? (
+              <span className="ml-1 text-[10px] text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded font-extrabold flex items-center gap-0.5 shrink-0" title="Permitted to checkout from client sites or field visits">
+                <MapPin className="w-2.5 h-2.5" /> Field Checkout
+              </span>
+            ) : null}
           </div>
         </div>
 
@@ -817,6 +822,7 @@ export function EmployeeDashboard() {
           companySettings={settings}
           companyName={companyName || profile?.company}
           companyId={profile?.company_id || profile?.company}
+          allowRemoteCheckout={!!(profile?.allow_remote_checkout || (profile?.id && localStorage.getItem(`osan_remote_checkout_${profile.id}`) === 'true'))}
         />
 
         {/* Small text check-in time display */}

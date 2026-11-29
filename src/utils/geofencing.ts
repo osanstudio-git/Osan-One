@@ -22,9 +22,19 @@ export interface GeofenceTarget {
   ip?: string | null;
   radiusMeters?: number;
   officeName?: string | null;
+  allowRemoteCheckout?: boolean;
+  isCheckout?: boolean;
 }
 
-export async function verifyLocation(target?: GeofenceTarget | null): Promise<{ success: boolean; error?: string; ip?: string; distance?: number }> {
+export async function verifyLocation(target?: GeofenceTarget | null): Promise<{ 
+  success: boolean; 
+  error?: string; 
+  ip?: string; 
+  distance?: number;
+  isRemote?: boolean;
+  latitude?: number;
+  longitude?: number;
+}> {
   const targetIp = target?.ip?.trim() || import.meta.env.VITE_OFFICE_WHITELISTED_IP?.trim();
 
   // 1. IP Validation Check (if target office has a whitelisted Wi-Fi/IP)
@@ -80,7 +90,21 @@ export async function verifyLocation(target?: GeofenceTarget | null): Promise<{ 
         const allowedRadius = target?.radiusMeters || 60;
 
         if (distance <= allowedRadius) {
-          resolve({ success: true, distance: Math.round(distance) });
+          resolve({ 
+            success: true, 
+            distance: Math.round(distance),
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude
+          });
+        } else if (target?.isCheckout && target?.allowRemoteCheckout) {
+          // Employee has Remote / Field Checkout permission enabled!
+          resolve({ 
+            success: true, 
+            distance: Math.round(distance), 
+            isRemote: true,
+            latitude: position.coords.latitude, 
+            longitude: position.coords.longitude 
+          });
         } else {
           const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(target?.officeName || '');
           const officeLabel = (!target?.officeName || isUuid) ? 'the ASAS office' : `the ${target.officeName} office`;
@@ -92,6 +116,12 @@ export async function verifyLocation(target?: GeofenceTarget | null): Promise<{ 
         }
       },
       (error) => {
+        // If employee has Remote Checkout enabled and GPS is unavailable on checkout, allow check-out with soft fallback
+        if (target?.isCheckout && target?.allowRemoteCheckout) {
+          resolve({ success: true, isRemote: true });
+          return;
+        }
+
         let msg = error.message;
         if (error.code === error.PERMISSION_DENIED) {
           msg = 'Location access denied. Please allow location permissions in your browser settings.';
