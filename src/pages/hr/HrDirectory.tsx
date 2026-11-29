@@ -3,13 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { Search, Filter, Download, UserCircle2, Users, MessageSquare, LayoutGrid, List, ArrowRight, Check, Copy, CheckCheck, Smartphone, Mail, X } from 'lucide-react';
 import { AddEmployeeModal } from '../../components/hr/AddEmployeeModal';
 import type { UserStatus, User } from '../../types';
-import { getEmployees, createEmployeeInDb, getCompanies, invalidateEmployeeCache, getAllLocalAvatars, syncAvatarToCloud } from '../../lib/databaseService';
+import { getEmployees, createEmployeeInDb, getCompanies, invalidateEmployeeCache } from '../../lib/databaseService';
 import { sendEmployeeWhatsAppInvite } from '../../lib/whatsappService';
 import { supabase } from '../../lib/supabase';
 
 export function HrDirectory() {
   const navigate = useNavigate();
   const [employees, setEmployees] = useState<User[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [companiesList, setCompaniesList] = useState<string[]>([]);
   const [isAddEmployeeOpen, setIsAddEmployeeOpen] = useState(false);
   const [createdSuccessInfo, setCreatedSuccessInfo] = useState<{
@@ -40,21 +41,17 @@ export function HrDirectory() {
 
   const loadData = async (forceRefresh = false) => {
     try {
-      const data = await getEmployees(forceRefresh);
+      setIsLoading(true);
+      const [data, comps] = await Promise.all([
+        getEmployees(forceRefresh),
+        getCompanies(forceRefresh)
+      ]);
       setEmployees(data);
-
-      const comps = await getCompanies(forceRefresh);
       setCompaniesList(comps.map(c => c.name));
-
-      // Auto-sync any locally cached avatars from this HR browser to Supabase cloud storage
-      const allAvatars = getAllLocalAvatars();
-      for (const [key, val] of Object.entries(allAvatars)) {
-        if (val && typeof val === 'string' && val.startsWith('data:image')) {
-          syncAvatarToCloud(key, val);
-        }
-      }
     } catch (err) {
       console.error('Failed to load directory:', err);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -65,10 +62,6 @@ export function HrDirectory() {
     const channel = supabase
       .channel('hr-directory-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, () => {
-        invalidateEmployeeCache();
-        loadData(true);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'employee_documents' }, () => {
         invalidateEmployeeCache();
         loadData(true);
       })
@@ -274,7 +267,26 @@ export function HrDirectory() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                {filteredEmployees.map(emp => (
+                {isLoading ? (
+                  Array.from({ length: 6 }).map((_, i) => (
+                    <tr key={`skeleton-${i}`} className="animate-pulse">
+                      <td className="py-3 px-3 sm:py-3.5 sm:px-5">
+                        <div className="flex items-center gap-2.5 sm:gap-3">
+                          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-200 dark:bg-white/10 shrink-0" />
+                          <div className="space-y-1.5 flex-1">
+                            <div className="h-3 w-28 bg-slate-200 dark:bg-white/10 rounded" />
+                            <div className="h-2 w-16 bg-slate-100 dark:bg-white/5 rounded" />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 sm:py-3.5 sm:px-4"><div className="h-3 w-20 bg-slate-200 dark:bg-white/10 rounded" /></td>
+                      <td className="py-3 px-3 sm:py-3.5 sm:px-4"><div className="h-4 w-16 bg-slate-200 dark:bg-white/10 rounded-md" /></td>
+                      <td className="py-3 px-3 sm:py-3.5 sm:px-4"><div className="h-4 w-14 bg-slate-200 dark:bg-white/10 rounded-md" /></td>
+                      <td className="py-3 px-3 sm:py-3.5 sm:px-4"><div className="h-3 w-12 bg-slate-200 dark:bg-white/10 rounded" /></td>
+                      <td className="py-3 px-3 sm:py-3.5 sm:px-5 text-right"><div className="h-6 w-20 bg-slate-200 dark:bg-white/10 rounded-lg ml-auto" /></td>
+                    </tr>
+                  ))
+                ) : filteredEmployees.map(emp => (
                   <tr key={emp.id} className="hover:bg-slate-50/80 dark:hover:bg-white/5 transition-colors group">
                     <td className="py-3 px-3 sm:py-3.5 sm:px-5">
                       <div className="flex items-center gap-2.5 sm:gap-3">
@@ -340,7 +352,7 @@ export function HrDirectory() {
                     </td>
                   </tr>
                 ))}
-                {filteredEmployees.length === 0 && (
+                {!isLoading && filteredEmployees.length === 0 && (
                   <tr>
                     <td colSpan={6} className="p-12 text-center text-slate-500 dark:text-gray-400">
                       <div className="flex flex-col items-center justify-center gap-3">
@@ -366,7 +378,20 @@ export function HrDirectory() {
       ) : (
         /* Cards View for Mobile & Tablet */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-          {filteredEmployees.map(emp => (
+          {isLoading ? (
+            Array.from({ length: 6 }).map((_, i) => (
+              <div key={`skeleton-card-${i}`} className="bg-white dark:bg-white/5 rounded-2xl border border-slate-200/80 dark:border-white/10 p-4 shadow-sm animate-pulse space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-white/10 shrink-0" />
+                  <div className="space-y-1.5 flex-1">
+                    <div className="h-3.5 w-28 bg-slate-200 dark:bg-white/10 rounded" />
+                    <div className="h-2.5 w-16 bg-slate-100 dark:bg-white/5 rounded" />
+                  </div>
+                </div>
+                <div className="h-6 bg-slate-100 dark:bg-white/5 rounded-xl" />
+              </div>
+            ))
+          ) : filteredEmployees.map(emp => (
             <div
               key={emp.id}
               className="bg-white dark:bg-white/5 rounded-2xl border border-slate-200/80 dark:border-white/10 p-4 shadow-sm hover:shadow-md transition-all hover:border-primary/40 flex flex-col justify-between gap-3 group"
@@ -434,7 +459,7 @@ export function HrDirectory() {
             </div>
           ))}
 
-          {filteredEmployees.length === 0 && (
+          {!isLoading && filteredEmployees.length === 0 && (
             <div className="col-span-full bg-white dark:bg-white/5 rounded-2xl border border-slate-200/80 dark:border-white/10 p-12 text-center text-slate-500 dark:text-gray-400">
               <div className="flex flex-col items-center justify-center gap-3">
                 <Users className="w-10 h-10 text-slate-400 dark:text-gray-500 opacity-40" />

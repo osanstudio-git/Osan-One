@@ -588,7 +588,8 @@ export async function getEmployees(forceRefresh = false): Promise<User[]> {
     }
 
     // Batch fetch official documents for all employees to power real-time compliance tracking and cloud avatars
-    const { data: docsData } = await supabase.from('employee_documents').select('*');
+    const { data: docsData } = await supabase.from('employee_documents')
+      .select('id, user_id, document_name, document_type, document_number, expiry_date, file_url');
     const docsByUserId: Record<string, any[]> = {};
     const avatarByUserId: Record<string, string> = {};
     (docsData || []).forEach(d => {
@@ -603,7 +604,7 @@ export async function getEmployees(forceRefresh = false): Promise<User[]> {
         type: d.document_type,
         number: d.document_number,
         expiryDate: d.expiry_date,
-        attachedFile: d.file_url,
+        attachedFile: d.file_url && d.file_url.startsWith('http') ? d.file_url : undefined,
       });
     });
 
