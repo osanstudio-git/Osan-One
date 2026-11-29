@@ -286,7 +286,7 @@ export function EmployeeAttendanceTimesheet({
             // confirm the status as 'present' (Completed Shift / On Time)
             const isAsasComp = (companyName || '').toLowerCase().includes('asas') || (companyName || '').toLowerCase().includes('sanad');
             const targetMins = (isAsasComp && dateObj.getDay() === 4) ? 420 : (isAsasComp ? 540 : 480);
-            if (totalMinutesWorked >= targetMins && status !== 'late') {
+            if (isAsasComp && totalMinutesWorked >= targetMins) {
               status = 'present';
             }
           } else {

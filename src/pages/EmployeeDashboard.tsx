@@ -101,11 +101,13 @@ export function EmployeeDashboard() {
   const [now, setNow] = useState(new Date());
   const [settings, setSettings] = useState<CompanySettings | null>(null);
   const [companyName, setCompanyName] = useState<string>('');
+  const [companyType, setCompanyType] = useState<'standard' | 'sanad'>('standard');
 
   const isAsas = useMemo(() => {
     const cName = (companyName || profile?.company || profile?.company_id || '').toLowerCase();
-    return cName.includes('asas') || cName.includes('sanad');
-  }, [companyName, profile?.company, profile?.company_id]);
+    const matchedMock = MOCK_COMPANIES.find(c => c.name.toLowerCase() === cName);
+    return cName.includes('asas') || cName.includes('sanad') || companyType === 'sanad' || matchedMock?.companyType === 'sanad';
+  }, [companyName, profile?.company, profile?.company_id, companyType]);
 
   const dayOfWeek = now.getDay();
   const isThursday = dayOfWeek === 4;
@@ -180,16 +182,25 @@ export function EmployeeDashboard() {
 
       const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(compKey);
       if (isUuid) {
-        supabase.from('companies').select('name').eq('id', compKey).single()
+        supabase.from('companies').select('name, company_type').eq('id', compKey).single()
           .then(({ data }) => {
             if (data?.name) {
               setCompanyName(data.name);
             } else if (profile?.company) {
               setCompanyName(profile.company);
             }
+            if ((data as any)?.company_type) {
+              setCompanyType((data as any).company_type);
+            }
           });
       } else {
         setCompanyName(compKey);
+        supabase.from('companies').select('name, company_type').eq('name', compKey).maybeSingle()
+          .then(({ data }) => {
+            if ((data as any)?.company_type) {
+              setCompanyType((data as any).company_type);
+            }
+          });
       }
     }
   }, [profile?.company_id, profile?.company]);
@@ -639,18 +650,33 @@ export function EmployeeDashboard() {
     let displayEnd = shiftEnd || "17:00";
 
     // For Sanad / flexible shifts: if employee has checked in, dynamically adapt target to required shift hours
-    const isFlexible = isAsas || (companyName || profile?.company || '').toLowerCase().includes('sanad');
+    const isFlexible = isAsas || (companyName || profile?.company || '').toLowerCase().includes('sanad') || companyType === 'sanad';
     const effectiveCheckIn = firstCheckInTime || currentSessionStart;
 
     let start = new Date(now);
     let end = new Date(now);
 
-    if (isFlexible && effectiveCheckIn) {
-      const requiredHours = isThursday ? 7 : 9;
-      start = new Date(effectiveCheckIn);
-      end = new Date(effectiveCheckIn.getTime() + requiredHours * 60 * 60 * 1000);
-      displayStart = start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      displayEnd = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (effectiveCheckIn) {
+      if (isFlexible) {
+        const requiredHours = isThursday ? 7 : 9;
+        start = new Date(effectiveCheckIn);
+        end = new Date(effectiveCheckIn.getTime() + requiredHours * 60 * 60 * 1000);
+        displayStart = start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        displayEnd = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      } else {
+        const [startHr, startMin] = displayStart.split(':').map(Number);
+        const [endHr, endMin] = displayEnd.split(':').map(Number);
+        const scheduledStart = new Date(now);
+        scheduledStart.setHours(startHr, startMin, 0, 0);
+
+        if (effectiveCheckIn < scheduledStart) {
+          start = new Date(effectiveCheckIn);
+          displayStart = start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        } else {
+          start = scheduledStart;
+        }
+        end.setHours(endHr, endMin, 0, 0);
+      }
     } else {
       const [startHr, startMin] = displayStart.split(':').map(Number);
       const [endHr, endMin] = displayEnd.split(':').map(Number);
@@ -666,7 +692,7 @@ export function EmployeeDashboard() {
     return (
       <div className="w-full max-w-md mt-6 sm:mt-8 px-2 sm:px-0">
         <div className="flex justify-between text-[11px] sm:text-xs text-slate-500 dark:text-gray-400 font-bold mb-2 px-1">
-          <span translate="no">{displayStart} ({t('shiftStart')})</span>
+          <span translate="no">{displayStart} ({effectiveCheckIn ? (t('punchInCol') || 'Punch In') : t('shiftStart')})</span>
           <span translate="no">{displayEnd} ({isFlexible && effectiveCheckIn ? (isThursday ? '7h Target' : '9h Target') : t('shiftEnd')})</span>
         </div>
         <div className="h-2.5 sm:h-3 w-full bg-slate-200 dark:bg-slate-900 border border-slate-300 dark:border-white/10 rounded-full overflow-hidden shadow-inner">
