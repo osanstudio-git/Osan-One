@@ -97,6 +97,7 @@ ALTER TABLE companies ADD COLUMN IF NOT EXISTS expat_shift_start TIME NOT NULL D
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS expat_shift_end TIME NOT NULL DEFAULT '18:00:00';
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS logo_url TEXT;
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS location VARCHAR(255);
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS shift_schedule JSONB DEFAULT NULL;
 ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_name_check;
 
 -- ---------------------------------------------------------------------

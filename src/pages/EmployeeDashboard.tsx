@@ -15,6 +15,8 @@ import { saveOfflinePunch } from '../lib/offlineQueue';
 import { recordPunchInDb, getTodayAttendanceLogFromDb, createLeaveRequestInDb, getEmployeeLeaveRequestsFromDb, getSavedLocalAvatar, getEmployeeAvatarFromDb, syncAvatarToCloud, invalidateEmployeeCache, invalidateCompanyCache, attachMedicalReportToLeaveInDb } from '../lib/databaseService';
 import { EmployeeProfileModal } from '../components/employee/EmployeeProfileModal';
 import { EmployeeAttendanceTimesheet } from '../components/employee/EmployeeAttendanceTimesheet';
+import { getShiftScheduleForDate } from '../lib/attendanceRules';
+import type { CompanyShiftSchedule } from '../types';
 
 interface WorkSession {
   id: string;
@@ -31,6 +33,7 @@ export function EmployeeDashboard() {
   const [isCheckedIn, setIsCheckedIn] = useState(false);
   const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [companySchedule, setCompanySchedule] = useState<CompanyShiftSchedule | null>(null);
 
   const handleHardRefresh = async () => {
     setIsSyncing(true);
@@ -182,7 +185,7 @@ export function EmployeeDashboard() {
 
       const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(compKey);
       if (isUuid) {
-        supabase.from('companies').select('name, company_type').eq('id', compKey).single()
+        supabase.from('companies').select('name, company_type, shift_schedule').eq('id', compKey).single()
           .then(({ data }) => {
             if (data?.name) {
               setCompanyName(data.name);
@@ -192,13 +195,19 @@ export function EmployeeDashboard() {
             if ((data as any)?.company_type) {
               setCompanyType((data as any).company_type);
             }
+            if ((data as any)?.shift_schedule) {
+              setCompanySchedule((data as any).shift_schedule);
+            }
           });
       } else {
         setCompanyName(compKey);
-        supabase.from('companies').select('name, company_type').eq('name', compKey).maybeSingle()
+        supabase.from('companies').select('name, company_type, shift_schedule').eq('name', compKey).maybeSingle()
           .then(({ data }) => {
             if ((data as any)?.company_type) {
               setCompanyType((data as any).company_type);
+            }
+            if ((data as any)?.shift_schedule) {
+              setCompanySchedule((data as any).shift_schedule);
             }
           });
       }
@@ -627,8 +636,19 @@ export function EmployeeDashboard() {
   const isOmani = profile?.nationality === 'OMAN' || profile?.nationality === 'Omani';
   const activeCompany = MOCK_COMPANIES.find(c => c.name === companyName) || MOCK_COMPANIES[0];
 
-  let shiftStart = isOmani ? (activeCompany.omaniShiftStart || '08:30') : (activeCompany.expatShiftStart || '08:30');
-  let shiftEnd = isOmani ? (activeCompany.omaniShiftEnd || '17:00') : (activeCompany.expatShiftEnd || '18:00');
+  const rawShiftStart = isOmani ? (activeCompany.omaniShiftStart || '08:30') : (activeCompany.expatShiftStart || '08:30');
+  const rawShiftEnd = isOmani ? (activeCompany.omaniShiftEnd || '17:00') : (activeCompany.expatShiftEnd || '18:00');
+
+  const resolvedShift = getShiftScheduleForDate(
+    now,
+    profile?.nationality || 'Expat',
+    companySchedule,
+    rawShiftStart,
+    rawShiftEnd
+  );
+
+  let shiftStart = resolvedShift.start || rawShiftStart;
+  let shiftEnd = resolvedShift.end || rawShiftEnd;
 
   if (isAsas) {
     if (isThursday) {
@@ -1047,6 +1067,7 @@ export function EmployeeDashboard() {
               joinDate={profile.join_date}
               scheduledShiftStart={shiftStart}
               scheduledShiftEnd={shiftEnd}
+              companySchedule={companySchedule}
               avatarUrl={profile.avatar_url}
               companyName={companyName || profile.company}
               phone={profile.phone}

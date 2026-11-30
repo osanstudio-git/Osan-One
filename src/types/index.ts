@@ -23,6 +23,25 @@ export type AuthPolicy = 'email' | 'phone' | 'both';
 export type CompanyType = 'standard' | 'sanad';
 export type ShiftType = 'morning' | 'evening';
 
+export interface DayShiftTiming {
+  start?: string; // HH:mm
+  end?: string;   // HH:mm
+  is_off?: boolean;
+}
+
+export interface NationalitySchedule {
+  sun_wed?: DayShiftTiming;
+  thu?: DayShiftTiming;
+  fri?: DayShiftTiming;
+  sat?: DayShiftTiming;
+}
+
+export interface CompanyShiftSchedule {
+  enabled?: boolean;
+  expat?: NationalitySchedule;
+  omani?: NationalitySchedule;
+}
+
 export interface Company {
   id: string;
   name: CompanyName;
@@ -33,6 +52,8 @@ export interface Company {
   omani_shift_end: string;
   expat_shift_start: string;
   expat_shift_end: string;
+  shift_schedule?: CompanyShiftSchedule;
+  shiftSchedule?: CompanyShiftSchedule;
   logo_url?: string;
   location?: string;
 }

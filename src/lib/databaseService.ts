@@ -126,6 +126,10 @@ export async function createCompany(companyData: Partial<Company>): Promise<Comp
     location: companyData.location,
   };
 
+  if (companyData.shift_schedule || companyData.shiftSchedule) {
+    payload.shift_schedule = companyData.shift_schedule || companyData.shiftSchedule;
+  }
+
   // Check if company already exists by ID or by Name in Supabase
   let existingId: string | null = null;
   if (companyData.id && !companyData.id.startsWith('comp-')) {
@@ -153,8 +157,9 @@ export async function createCompany(companyData: Partial<Company>): Promise<Comp
       .select()
       .single();
 
-    if (error && error.message?.includes('company_type')) {
-      delete payload.company_type;
+    if (error && (error.message?.includes('company_type') || error.message?.includes('shift_schedule'))) {
+      if (error.message?.includes('company_type')) delete payload.company_type;
+      if (error.message?.includes('shift_schedule')) delete payload.shift_schedule;
       const retry = await supabase.from('companies').update(payload).eq('id', existingId).select().single();
       data = retry.data;
       error = retry.error;
@@ -172,8 +177,9 @@ export async function createCompany(companyData: Partial<Company>): Promise<Comp
       .select()
       .single();
 
-    if (error && error.message?.includes('company_type')) {
-      delete payload.company_type;
+    if (error && (error.message?.includes('company_type') || error.message?.includes('shift_schedule'))) {
+      if (error.message?.includes('company_type')) delete payload.company_type;
+      if (error.message?.includes('shift_schedule')) delete payload.shift_schedule;
       const retry = await supabase.from('companies').insert([payload]).select().single();
       data = retry.data;
       error = retry.error;
@@ -1781,8 +1787,14 @@ export async function recordPunchInDb(
           isLate = now.getHours() > 8 || (now.getHours() === 8 && now.getMinutes() > 45);
         }
       } else {
-        // Standard Corporate: 08:30 AM (15m grace window -> 08:45 AM)
-        isLate = now.getHours() > 8 || (now.getHours() === 8 && now.getMinutes() > 45);
+        // Standard Corporate: Day-aware punctuality check
+        // Saturday: 10:00 AM start (15m grace window -> 10:15 AM)
+        // Sunday - Thursday: 08:30 AM start (15m grace window -> 08:45 AM)
+        if (dayOfWeek === 6) {
+          isLate = now.getHours() > 10 || (now.getHours() === 10 && now.getMinutes() > 15);
+        } else {
+          isLate = now.getHours() > 8 || (now.getHours() === 8 && now.getMinutes() > 45);
+        }
       }
 
       const status = isLate ? 'Late' : 'Present';

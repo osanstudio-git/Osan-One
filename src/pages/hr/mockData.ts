@@ -1,4 +1,4 @@
-import type { Role, Nationality, UserStatus, AuthPolicy, User } from '../../types';
+import type { Role, Nationality, UserStatus, AuthPolicy, User, CompanyShiftSchedule } from '../../types';
 
 export interface CompanyData {
   id?: string;
@@ -14,6 +14,7 @@ export interface CompanyData {
   omaniShiftEnd: string;
   expatShiftStart: string;
   expatShiftEnd: string;
+  shiftSchedule?: CompanyShiftSchedule;
 }
 
 export const MOCK_COMPANIES: CompanyData[] = [

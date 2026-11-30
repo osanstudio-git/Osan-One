@@ -75,6 +75,7 @@ export function HrCompanies() {
         omaniShiftEnd: c.omani_shift_end,
         expatShiftStart: c.expat_shift_start,
         expatShiftEnd: c.expat_shift_end,
+        shiftSchedule: c.shift_schedule || c.shiftSchedule,
         logoUrl: c.logo_url,
         location: c.location,
         theme: 'emerald'
@@ -114,6 +115,7 @@ export function HrCompanies() {
       omani_shift_end: companyData.omaniShiftEnd || '17:00',
       expat_shift_start: companyData.expatShiftStart || '08:30',
       expat_shift_end: companyData.expatShiftEnd || '18:00',
+      shift_schedule: companyData.shiftSchedule,
       logo_url: companyData.logoUrl,
       location: companyData.location,
     });

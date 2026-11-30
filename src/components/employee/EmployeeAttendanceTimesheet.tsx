@@ -14,6 +14,8 @@ import {
 import { generateMonthlyAttendanceReport } from '../../lib/attendanceReportService';
 
 import { useLanguage } from '../../contexts/LanguageContext';
+import { getShiftScheduleForDate } from '../../lib/attendanceRules';
+import type { CompanyShiftSchedule } from '../../types';
 
 interface EmployeeAttendanceTimesheetProps {
   userId: string;
@@ -22,6 +24,7 @@ interface EmployeeAttendanceTimesheetProps {
   joinDate?: string;
   scheduledShiftStart?: string;
   scheduledShiftEnd?: string;
+  companySchedule?: CompanyShiftSchedule | null;
   avatarUrl?: string;
   companyName?: string;
   phone?: string;
@@ -50,6 +53,7 @@ export function EmployeeAttendanceTimesheet({
   joinDate = '2024-01-01',
   scheduledShiftStart = '08:30 AM',
   scheduledShiftEnd = '05:00 PM',
+  companySchedule,
   avatarUrl,
   companyName = 'OSAN GROUP',
   phone
@@ -191,10 +195,9 @@ export function EmployeeAttendanceTimesheet({
       const dStr = String(dayNum).padStart(2, '0');
       const dateStr = `${selectedYear}-${mStr}-${dStr}`;
 
-      const isOmani = nationality === 'OMAN' || nationality === 'Omani';
-      const dayOfWeek = dateObj.getDay();
-      // Omani weekend is Friday & Saturday; Expat weekend is Friday
-      const isWeekend = isOmani ? (dayOfWeek === 5 || dayOfWeek === 6) : (dayOfWeek === 5);
+      // Resolve Day-Aware Schedule for this specific date
+      const dayResolved = getShiftScheduleForDate(dateObj, nationality, companySchedule, scheduledShiftStart, scheduledShiftEnd);
+      const isWeekend = dayResolved.isOff;
 
       const publicHoliday = isDatePublicHoliday(dateStr, holidays);
       const isFuture = dateStr > todayStr;
@@ -242,11 +245,9 @@ export function EmployeeAttendanceTimesheet({
           const inDate = new Date(realLog.clock_in_time);
           clockInText = inDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-          const [shiftH, shiftM] = scheduledShiftStart.replace(/[^0-9:]/g, '').split(':').map(Number);
-          const isPM = scheduledShiftStart.toUpperCase().includes('PM') && shiftH < 12;
-          const targetH = isPM ? shiftH + 12 : shiftH;
+          const [targetH, targetM] = (dayResolved.start || '08:30').split(':').map(Number);
           const scheduledStartToday = new Date(inDate);
-          scheduledStartToday.setHours(targetH || 8, shiftM || 30, 0, 0);
+          scheduledStartToday.setHours(targetH || 8, targetM || 30, 0, 0);
 
           const diffMins = Math.floor((inDate.getTime() - scheduledStartToday.getTime()) / (1000 * 60));
 
@@ -261,7 +262,7 @@ export function EmployeeAttendanceTimesheet({
           }
         } else {
           status = isInLate ? 'late' : 'present';
-          clockInText = '08:00 AM';
+          clockInText = dayResolved.start ? `${dayResolved.start} AM` : '08:30 AM';
         }
 
         if (realLog.clock_out_time) {
@@ -281,12 +282,11 @@ export function EmployeeAttendanceTimesheet({
               shiftDurationText = `${mins}m`;
             }
 
-            // Flexible 8.5-Hour Workday for Sanad & branch staff:
-            // If totalMinutesWorked reaches the required shift hours (8.5h = 510m, or 7h = 420m on Thursday for Asas),
-            // confirm the status as 'present' (Completed Shift / On Time)
+            // Flexible Workday Target:
+            // If totalMinutesWorked reaches the required shift hours, confirm the status as 'present' (Completed Shift / On Time)
             const isAsasComp = (companyName || '').toLowerCase().includes('asas') || (companyName || '').toLowerCase().includes('sanad');
-            const targetMins = (isAsasComp && dateObj.getDay() === 4) ? 420 : (isAsasComp ? 510 : 480);
-            if (isAsasComp && totalMinutesWorked >= targetMins) {
+            const targetMins = dayResolved.targetMinutes || (isAsasComp ? 510 : 480);
+            if (totalMinutesWorked >= targetMins) {
               status = 'present';
             }
           } else {
@@ -296,8 +296,8 @@ export function EmployeeAttendanceTimesheet({
               shiftDurationText = '7h 0m';
               totalMinutesWorked = 420;
             } else {
-              shiftDurationText = '8h 0m';
-              totalMinutesWorked = 480;
+              shiftDurationText = `${Math.floor((dayResolved.targetMinutes || 480) / 60)}h 0m`;
+              totalMinutesWorked = dayResolved.targetMinutes || 480;
             }
           }
         } else {
