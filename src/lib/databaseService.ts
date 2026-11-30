@@ -1996,8 +1996,16 @@ export async function getAttendanceExceptionsFromDb(): Promise<any[]> {
       return [];
     }
 
-    // Filter logs that have status Late, Absent, or non-empty exceptions
-    const exceptionLogs = (data || []).filter(l => l.status === 'Late' || l.status === 'Absent' || (Array.isArray(l.exceptions) && l.exceptions.length > 0));
+    // Filter logs that have active exceptions:
+    // 1. Exclude logs already resolved/dismissed by HR (where exceptions contains 'resolved' or 'cleared')
+    // 2. Include logs with status Late, Absent, or active exceptions
+    const exceptionLogs = (data || []).filter(l => {
+      const exceptionsArr = Array.isArray(l.exceptions) ? l.exceptions : [];
+      if (exceptionsArr.includes('resolved') || exceptionsArr.includes('cleared')) {
+        return false;
+      }
+      return l.status === 'Late' || l.status === 'Absent' || exceptionsArr.length > 0;
+    });
 
     if (exceptionLogs.length === 0) {
       return [];
@@ -2006,10 +2014,10 @@ export async function getAttendanceExceptionsFromDb(): Promise<any[]> {
     return exceptionLogs.map((log, idx) => ({
       id: log.id || `exc-${idx}`,
       employee: userMap[log.user_id] || 'Employee',
-      type: log.status === 'Late' ? 'Severe Late' : log.status === 'Absent' ? 'Absenteeism' : 'Over-Break',
+      type: log.status === 'Late' ? 'Late Arrival' : log.status === 'Absent' ? 'Absenteeism' : 'Over-Break',
       date: log.date || 'Today',
       details: `Clocked in at ${log.clock_in_time ? new Date(log.clock_in_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A'}`,
-      status: 'Pending Deduction',
+      status: 'Pending Review',
       severity: log.status === 'Late' || log.status === 'Absent' ? 'high' : 'medium'
     }));
   } catch (err) {
@@ -2027,12 +2035,58 @@ export async function resolveAttendanceExceptionInDb(id: string, _action: 'Deduc
     return true;
   }
 
-  const { error } = await supabase.from('attendance_logs').update({ exceptions: [] }).eq('id', id);
+  // Mark this specific record as resolved in the review queue without touching employee timesheet status
+  const { error } = await supabase.from('attendance_logs').update({ exceptions: ['resolved'] }).eq('id', id);
   if (error) {
     console.error('Error resolving attendance exception in Supabase:', error);
     return false;
   }
   return true;
+}
+
+/**
+ * Clears/dismisses all pending exceptions from the HR review queue.
+ * Employee timesheet statuses, clock-in times, and late warnings are 100% preserved.
+ */
+export async function clearAllAttendanceExceptionsInDb(): Promise<boolean> {
+  if (!isLiveSupabaseConfigured()) {
+    MOCK_EXCEPTIONS.length = 0;
+    return true;
+  }
+
+  try {
+    const { data: pendingLogs, error: fetchErr } = await supabase
+      .from('attendance_logs')
+      .select('id, exceptions')
+      .or('status.eq.Late,status.eq.Absent');
+
+    if (fetchErr) {
+      console.error('Error fetching pending exceptions to clear:', fetchErr.message);
+      return false;
+    }
+
+    if (pendingLogs && pendingLogs.length > 0) {
+      const idsToClear = pendingLogs
+        .filter(l => !Array.isArray(l.exceptions) || (!l.exceptions.includes('resolved') && !l.exceptions.includes('cleared')))
+        .map(l => l.id);
+
+      if (idsToClear.length > 0) {
+        const { error: updateErr } = await supabase
+          .from('attendance_logs')
+          .update({ exceptions: ['resolved'] })
+          .in('id', idsToClear);
+
+        if (updateErr) {
+          console.error('Error clearing exceptions in Supabase:', updateErr.message);
+          return false;
+        }
+      }
+    }
+    return true;
+  } catch (err) {
+    console.error('Failed to clear all attendance exceptions:', err);
+    return false;
+  }
 }
 
 export async function getRecentAttendanceTrendFromDb(days = 7): Promise<{ day: string; onTime: number; late: number; absent: number }[]> {

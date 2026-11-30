@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
-import { LayoutGrid, List, CheckCircle2, ShieldAlert, Check, X, Filter } from 'lucide-react';
-import { getAttendanceExceptionsFromDb, resolveAttendanceExceptionInDb } from '../../lib/databaseService';
+import { LayoutGrid, List, CheckCircle2, ShieldAlert, Check, X, Filter, Trash2, Loader2 } from 'lucide-react';
+import { getAttendanceExceptionsFromDb, resolveAttendanceExceptionInDb, clearAllAttendanceExceptionsInDb } from '../../lib/databaseService';
 import { supabase } from '../../lib/supabase';
 
 export function HrExceptions() {
   const [exceptions, setExceptions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isClearing, setIsClearing] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [severityFilter, setSeverityFilter] = useState<'all' | 'high' | 'medium'>('all');
 
@@ -40,6 +41,21 @@ export function HrExceptions() {
   const handleResolve = async (id: string, action: 'Deduct' | 'Forgive') => {
     await resolveAttendanceExceptionInDb(id, action);
     await loadExceptions();
+  };
+
+  const handleClearAll = async () => {
+    if (!window.confirm('Are you sure you want to clear all pending exceptions from this list? (Employee timesheets and late records will remain 100% intact)')) {
+      return;
+    }
+    setIsClearing(true);
+    try {
+      await clearAllAttendanceExceptionsInDb();
+      await loadExceptions();
+    } catch (err) {
+      console.error('Failed to clear exceptions:', err);
+    } finally {
+      setIsClearing(false);
+    }
   };
 
   const filteredExceptions = exceptions.filter(e => {
@@ -108,6 +124,18 @@ export function HrExceptions() {
               <span className="hidden sm:inline">List</span>
             </button>
           </div>
+
+          {/* Clear All Exceptions Button */}
+          <button
+            type="button"
+            disabled={isClearing || exceptions.length === 0}
+            onClick={handleClearAll}
+            className="px-3.5 py-2 bg-rose-500 hover:bg-rose-600 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer active:scale-95"
+            title="Clear all pending exceptions from this list (employee timesheets remain intact)"
+          >
+            {isClearing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+            <span>{isClearing ? 'Clearing...' : 'Clear All Exceptions'}</span>
+          </button>
         </div>
       </div>
 
