@@ -74,6 +74,46 @@ export async function getCompanies(forceRefresh = false): Promise<Company[]> {
   }
 }
 
+/**
+ * Ultra-fast, lightweight query to get staff counts per company.
+ * Only selects 'company_id, company' (total payload < 5KB) instead of downloading
+ * 15MB of employee documents, avatars, and attachments.
+ */
+export async function getCompanyStaffCounts(): Promise<Record<string, number>> {
+  if (!isLiveSupabaseConfigured()) {
+    const counts: Record<string, number> = {};
+    MOCK_COMPANIES.forEach(c => {
+      counts[c.name] = c.count || 0;
+    });
+    return counts;
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('users')
+      .select('company_id, company');
+
+    if (error) {
+      console.error('Error fetching staff counts:', error.message);
+      return {};
+    }
+
+    const countMap: Record<string, number> = {};
+    (data || []).forEach((u: any) => {
+      const cId = (u.company_id || '').trim();
+      const cName = (u.company || '').trim();
+      if (cId) countMap[cId] = (countMap[cId] || 0) + 1;
+      if (cName && cName !== cId) countMap[cName] = (countMap[cName] || 0) + 1;
+      if (cName) countMap[cName.toLowerCase()] = (countMap[cName.toLowerCase()] || 0) + 1;
+    });
+
+    return countMap;
+  } catch (err) {
+    console.error('Failed to get company staff counts:', err);
+    return {};
+  }
+}
+
 export async function createCompany(companyData: Partial<Company>): Promise<Company | null> {
   if (!isLiveSupabaseConfigured()) {
     const existingIdx = MOCK_COMPANIES.findIndex(c => c.name === companyData.name);

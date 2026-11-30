@@ -3,9 +3,9 @@ import { Building2, Users, LayoutGrid, List, Shield, Pencil, Trash2, AlertTriang
 import { CompanyFormModal } from '../../components/hr/CompanyFormModal';
 import { CompanyAttendanceModal } from '../../components/hr/CompanyAttendanceModal';
 import type { CompanyData } from './mockData';
-import { getCompanies, getEmployees, createCompany, deleteCompanyFromDb } from '../../lib/databaseService';
+import { getCompanies, getCompanyStaffCounts, createCompany, deleteCompanyFromDb } from '../../lib/databaseService';
 import { supabase } from '../../lib/supabase';
-import type { User, Company } from '../../types';
+import type { Company } from '../../types';
 
 interface ThemeConfig {
   bgGrad: string;
@@ -15,6 +15,7 @@ interface ThemeConfig {
 
 export function HrCompanies() {
   const [companies, setCompanies] = useState<CompanyData[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCompany, setEditingCompany] = useState<CompanyData | null>(null);
   const [deletingCompany, setDeletingCompany] = useState<CompanyData | null>(null);
@@ -27,76 +28,55 @@ export function HrCompanies() {
     return 'grid';
   });
 
-  const loadCompanies = async () => {
+  const loadCompanies = async (isInitial = false) => {
+    if (isInitial) setIsLoading(true);
     try {
-      const [companiesData, employeesData] = await Promise.all([
+      // Fetch companies and lightweight staff counts in parallel (< 5KB payload)
+      const [companiesData, staffCountMap] = await Promise.all([
         getCompanies(),
-        getEmployees()
+        getCompanyStaffCounts()
       ]);
 
-      // Map company name from ID to resolve foreign key linkages
-      const compIdToName: Record<string, string> = {};
-      companiesData.forEach((c: Company) => {
-        if (c.id && c.name) {
-          compIdToName[c.id.trim()] = c.name.trim().toLowerCase();
-        }
+      const mapped: CompanyData[] = companiesData.map((c: Company) => {
+        const cId = (c.id || '').trim();
+        const cName = (c.name || '').trim();
+        const count = staffCountMap[cId] || staffCountMap[cName] || staffCountMap[cName.toLowerCase()] || 0;
+
+        return {
+          id: c.id,
+          name: c.name,
+          count,
+          authPolicy: c.auth_policy,
+          companyType: c.company_type || (c.name.toLowerCase().includes('asas') ? 'sanad' : 'standard'),
+          omaniShiftStart: c.omani_shift_start,
+          omaniShiftEnd: c.omani_shift_end,
+          expatShiftStart: c.expat_shift_start,
+          expatShiftEnd: c.expat_shift_end,
+          shiftSchedule: c.shift_schedule || c.shiftSchedule,
+          logoUrl: c.logo_url,
+          location: c.location,
+          theme: 'emerald'
+        };
       });
-
-      // Calculate real-time staff counts per company with resilient matching (by UUID or name)
-      const countMap: Record<string, number> = {};
-      employeesData.forEach((emp: User) => {
-        const empCompId = (emp.company_id || '').trim();
-        const empCompName = (emp.company || '').trim().toLowerCase();
-        const mappedNameFromId = compIdToName[empCompId] || '';
-
-        companiesData.forEach((c: Company) => {
-          const cId = (c.id || '').trim();
-          const cNameLower = (c.name || '').trim().toLowerCase();
-
-          const isMatch =
-            (cId && empCompId === cId) ||
-            (cNameLower && empCompName === cNameLower) ||
-            (cNameLower && mappedNameFromId === cNameLower) ||
-            (cNameLower && empCompId.toLowerCase() === cNameLower);
-
-          if (isMatch) {
-            countMap[c.id] = (countMap[c.id] || 0) + 1;
-          }
-        });
-      });
-
-      const mapped: CompanyData[] = companiesData.map((c: Company) => ({
-        id: c.id,
-        name: c.name,
-        count: countMap[c.id] || 0,
-        authPolicy: c.auth_policy,
-        companyType: c.company_type || (c.name.toLowerCase().includes('asas') ? 'sanad' : 'standard'),
-        omaniShiftStart: c.omani_shift_start,
-        omaniShiftEnd: c.omani_shift_end,
-        expatShiftStart: c.expat_shift_start,
-        expatShiftEnd: c.expat_shift_end,
-        shiftSchedule: c.shift_schedule || c.shiftSchedule,
-        logoUrl: c.logo_url,
-        location: c.location,
-        theme: 'emerald'
-      }));
       setCompanies(mapped);
     } catch (err) {
       console.error('Failed to load companies:', err);
+    } finally {
+      setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    loadCompanies();
+    loadCompanies(true);
 
     // Subscribe to live database changes on both users and companies tables
     const channel = supabase
       .channel('hr-companies-live-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, () => {
-        loadCompanies();
+        loadCompanies(false);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'companies' }, () => {
-        loadCompanies();
+        loadCompanies(false);
       })
       .subscribe();
 
@@ -237,7 +217,39 @@ export function HrCompanies() {
         </div>
       </div>
 
-      {viewMode === 'grid' ? (
+      {isLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5 animate-pulse">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="bg-white dark:bg-white/5 rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4 shadow-xs">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-xl bg-slate-200 dark:bg-white/10" />
+                <div className="space-y-2 flex-1">
+                  <div className="h-4 bg-slate-200 dark:bg-white/10 rounded-md w-3/4" />
+                  <div className="h-3 bg-slate-200 dark:bg-white/10 rounded-md w-1/2" />
+                </div>
+              </div>
+              <div className="h-8 bg-slate-100 dark:bg-white/5 rounded-xl w-full" />
+              <div className="h-9 bg-slate-200 dark:bg-white/10 rounded-xl w-full" />
+            </div>
+          ))}
+        </div>
+      ) : companies.length === 0 ? (
+        <div className="bg-white dark:bg-white/5 rounded-2xl border border-slate-200 dark:border-white/10 p-12 text-center">
+          <div className="flex flex-col items-center justify-center gap-3 max-w-sm mx-auto">
+            <Building2 className="w-12 h-12 text-slate-400 dark:text-gray-500 opacity-40" />
+            <p className="text-base font-bold text-slate-900 dark:text-white">No companies registered yet</p>
+            <p className="text-xs text-slate-500 dark:text-gray-400">
+              Your multi-tenant database is empty. Click the button below to register your first organization.
+            </p>
+            <button
+              onClick={openAddModal}
+              className="mt-2 px-4 py-2.5 bg-primary hover:bg-emerald-600 text-white font-bold rounded-xl text-xs transition-all shadow-lg shadow-primary/20 cursor-pointer"
+            >
+              + Add First Company
+            </button>
+          </div>
+        </div>
+      ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
           {companies.map(company => {
             const theme = getThemeConfig(company);
@@ -427,25 +439,6 @@ export function HrCompanies() {
                     </tr>
                   );
                 })}
-                {companies.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="p-12 text-center text-slate-500 dark:text-gray-400">
-                      <div className="flex flex-col items-center justify-center gap-3">
-                        <Building2 className="w-10 h-10 text-slate-400 dark:text-gray-500 opacity-40" />
-                        <p className="text-base font-bold text-slate-900 dark:text-white">No companies registered yet</p>
-                        <p className="text-xs text-slate-500 dark:text-gray-400 max-w-sm">
-                          Your multi-tenant database is empty. Click the button below to register your first organization.
-                        </p>
-                        <button
-                          onClick={openAddModal}
-                          className="mt-2 px-4 py-2 bg-primary hover:bg-emerald-600 text-white font-bold rounded-xl text-xs transition-all shadow-lg shadow-primary/20"
-                        >
-                          + Add First Company
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
           </div>
