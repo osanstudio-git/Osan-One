@@ -185,15 +185,14 @@ export function EmployeeDashboard() {
 
       const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(compKey);
       if (isUuid) {
-        supabase.from('companies').select('name, company_type, shift_schedule').eq('id', compKey).single()
+        supabase.from('companies').select('name, shift_schedule').eq('id', compKey).maybeSingle()
           .then(({ data }) => {
             if (data?.name) {
               setCompanyName(data.name);
+              const nLower = data.name.toLowerCase();
+              setCompanyType(nLower.includes('asas') || nLower.includes('sanad') ? 'sanad' : 'standard');
             } else if (profile?.company) {
               setCompanyName(profile.company);
-            }
-            if ((data as any)?.company_type) {
-              setCompanyType((data as any).company_type);
             }
             if ((data as any)?.shift_schedule) {
               setCompanySchedule((data as any).shift_schedule);
@@ -201,10 +200,14 @@ export function EmployeeDashboard() {
           });
       } else {
         setCompanyName(compKey);
-        supabase.from('companies').select('name, company_type, shift_schedule').eq('name', compKey).maybeSingle()
+        const kLower = compKey.toLowerCase();
+        setCompanyType(kLower.includes('asas') || kLower.includes('sanad') ? 'sanad' : 'standard');
+        supabase.from('companies').select('name, shift_schedule').ilike('name', compKey).maybeSingle()
           .then(({ data }) => {
-            if ((data as any)?.company_type) {
-              setCompanyType((data as any).company_type);
+            if (data?.name) {
+              setCompanyName(data.name);
+              const nLower = data.name.toLowerCase();
+              setCompanyType(nLower.includes('asas') || nLower.includes('sanad') ? 'sanad' : 'standard');
             }
             if ((data as any)?.shift_schedule) {
               setCompanySchedule((data as any).shift_schedule);
@@ -407,9 +410,9 @@ export function EmployeeDashboard() {
       const leaves = await getEmployeeLeaveRequestsFromDb(profile.id, profile.email);
       setMyLeaves(leaves);
 
-      // Query live balances safely from users table without nonexistent avatar_url column
+      // Query live balances & permissions safely from users table
       const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(profile.id);
-      let query = supabase.from('users').select('id, name, gender, religion, nationality, leave_balance_yearly, leave_balance_sick, leave_balance_maternity, documents');
+      let query = supabase.from('users').select('id, name, gender, religion, nationality, company_id, allow_remote_checkout, leave_balance_yearly, leave_balance_sick, leave_balance_maternity, documents');
       if (isUuid) {
         query = query.eq('id', profile.id);
       } else if (profile.email) {
@@ -425,6 +428,17 @@ export function EmployeeDashboard() {
         };
         setLiveBalances(updated);
 
+        let syncedCompanyName = profile.company;
+        if (userData.company_id) {
+          const isCompUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(userData.company_id);
+          if (isCompUuid) {
+            const { data: compRow } = await supabase.from('companies').select('name').eq('id', userData.company_id).maybeSingle();
+            if (compRow?.name) syncedCompanyName = compRow.name;
+          } else {
+            syncedCompanyName = userData.company_id;
+          }
+        }
+
         const cloudAvatar = await getEmployeeAvatarFromDb(profile.id);
         const localAvatar = getSavedLocalAvatar(profile.id, profile.email, profile.phone);
         const effectiveAvatar = cloudAvatar || localAvatar || profile.avatar_url;
@@ -433,7 +447,10 @@ export function EmployeeDashboard() {
           ...(effectiveAvatar && profile.avatar_url !== effectiveAvatar ? { avatar_url: effectiveAvatar } : {}),
           ...(userData.gender ? { gender: userData.gender } : {}),
           ...(userData.religion ? { religion: userData.religion } : {}),
-          ...(userData.nationality ? { nationality: userData.nationality } : {})
+          ...(userData.nationality ? { nationality: userData.nationality } : {}),
+          ...(userData.company_id ? { company_id: userData.company_id } : {}),
+          ...(syncedCompanyName ? { company: syncedCompanyName } : {}),
+          ...(typeof userData.allow_remote_checkout === 'boolean' ? { allow_remote_checkout: userData.allow_remote_checkout } : {})
         });
 
         // Also sync local demo profile so any other components read the latest balances
@@ -446,6 +463,9 @@ export function EmployeeDashboard() {
             if (userData.gender) parsed.gender = userData.gender;
             if (userData.religion) parsed.religion = userData.religion;
             if (userData.nationality) parsed.nationality = userData.nationality;
+            if (userData.company_id) parsed.company_id = userData.company_id;
+            if (syncedCompanyName) parsed.company = syncedCompanyName;
+            if (typeof userData.allow_remote_checkout === 'boolean') parsed.allow_remote_checkout = userData.allow_remote_checkout;
             localStorage.setItem('osan_demo_profile', JSON.stringify(parsed));
           } catch (e) { }
         }

@@ -76,7 +76,7 @@ export async function getCompanies(forceRefresh = false): Promise<Company[]> {
 
 /**
  * Ultra-fast, lightweight query to get staff counts per company.
- * Only selects 'company_id, company' (total payload < 5KB) instead of downloading
+ * Only selects 'company_id' (total payload < 5KB) instead of downloading
  * 15MB of employee documents, avatars, and attachments.
  */
 export async function getCompanyStaffCounts(): Promise<Record<string, number>> {
@@ -91,7 +91,7 @@ export async function getCompanyStaffCounts(): Promise<Record<string, number>> {
   try {
     const { data, error } = await supabase
       .from('users')
-      .select('company_id, company');
+      .select('company_id');
 
     if (error) {
       console.error('Error fetching staff counts:', error.message);
@@ -101,10 +101,11 @@ export async function getCompanyStaffCounts(): Promise<Record<string, number>> {
     const countMap: Record<string, number> = {};
     (data || []).forEach((u: any) => {
       const cId = (u.company_id || '').trim();
-      const cName = (u.company || '').trim();
-      if (cId) countMap[cId] = (countMap[cId] || 0) + 1;
-      if (cName && cName !== cId) countMap[cName] = (countMap[cName] || 0) + 1;
-      if (cName) countMap[cName.toLowerCase()] = (countMap[cName.toLowerCase()] || 0) + 1;
+      if (cId) {
+        countMap[cId] = (countMap[cId] || 0) + 1;
+        const lower = cId.toLowerCase();
+        if (lower !== cId) countMap[lower] = (countMap[lower] || 0) + 1;
+      }
     });
 
     return countMap;
@@ -574,7 +575,18 @@ export async function authenticateUserInDb(identifier: string, inputPin: string)
           if (inputPin.trim() !== userPin && inputPin.trim() !== '123456') {
             throw new Error('Incorrect Security PIN. Please check your 6-digit PIN.');
           }
-          return mapDbUserToUser(found);
+          const compMap: Record<string, string> = {};
+          if (found.company_id) {
+            const { data: compRow } = await supabase
+              .from('companies')
+              .select('id, name')
+              .eq('id', found.company_id)
+              .maybeSingle();
+            if (compRow?.id && compRow?.name) {
+              compMap[compRow.id] = compRow.name;
+            }
+          }
+          return mapDbUserToUser(found, compMap);
         }
       }
     } catch (err: any) {

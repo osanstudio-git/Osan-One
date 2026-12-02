@@ -107,7 +107,7 @@ export async function verifyLocation(target?: GeofenceTarget | null): Promise<{
           });
         } else {
           const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(target?.officeName || '');
-          const officeLabel = (!target?.officeName || isUuid) ? 'the ASAS office' : `the ${target.officeName} office`;
+          const officeLabel = (!target?.officeName || isUuid) ? 'the designated office' : `the ${target.officeName} office`;
           resolve({ 
             success: false, 
             distance: Math.round(distance),

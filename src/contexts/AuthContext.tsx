@@ -180,9 +180,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else if (data) {
         const cloudAvatar = await getEmployeeAvatarFromDb(data.id || userId, data.email, data.phone);
         const cached = cloudAvatar || getSavedLocalAvatar(data.id, data.email, data.phone) || getSavedLocalAvatar(userId);
+        let resolvedCompanyName = (data as any).company || '';
+        if (data.company_id) {
+          const isCompUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(data.company_id);
+          if (isCompUuid) {
+            const { data: compRow } = await supabase
+              .from('companies')
+              .select('name')
+              .eq('id', data.company_id)
+              .maybeSingle();
+            if (compRow?.name) resolvedCompanyName = compRow.name;
+          } else if (!resolvedCompanyName) {
+            resolvedCompanyName = data.company_id;
+          }
+        }
         // Map database columns (including leave_balance_yearly, etc.) to user profile
         const mapped: Profile = {
           ...(data as any),
+          company: resolvedCompanyName || undefined,
           avatar_url: data.avatar_url || cached || undefined,
           role: (data.role === 'Super_HR' ? 'HR' : data.role) || 'Employee',
           leave_balances: {
