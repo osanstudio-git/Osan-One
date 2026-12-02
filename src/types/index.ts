@@ -136,3 +136,48 @@ export interface LeaveRequest {
   status: LeaveStatus;
   document_url?: string;
 }
+
+export type VehicleStatus = 'Active' | 'In Maintenance' | 'Inactive';
+
+export interface CompanyVehicle {
+  id: string;
+  company_id: string;
+  company_name?: string;
+  plate_number: string;
+  plate_code?: string;
+  make_model: string;
+  year?: number;
+  color?: string;
+  chassis_number?: string;
+  assigned_employee_id?: string | null;
+  assigned_employee_name?: string;
+  mulkiya_number?: string;
+  mulkiya_expiry?: string; // YYYY-MM-DD
+  insurance_provider?: string;
+  insurance_policy_number?: string;
+  insurance_type?: string;
+  insurance_expiry?: string; // YYYY-MM-DD
+  inspection_expiry?: string; // YYYY-MM-DD
+  next_service_date?: string; // YYYY-MM-DD
+  mileage?: number;
+  fuel_card_number?: string;
+  mulkiya_file_url?: string;
+  insurance_file_url?: string;
+  status: VehicleStatus;
+  notes?: string;
+  created_at?: string;
+}
+
+export interface CompanyDocument {
+  id: string;
+  company_id: string;
+  company_name?: string;
+  document_name: string;
+  document_type: string;
+  document_number?: string;
+  issue_date?: string;
+  expiry_date?: string;
+  file_url?: string;
+  notes?: string;
+  created_at?: string;
+}

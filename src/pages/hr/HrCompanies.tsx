@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Building2, Users, LayoutGrid, List, Shield, Pencil, Trash2, AlertTriangle, Activity } from 'lucide-react';
 import { CompanyFormModal } from '../../components/hr/CompanyFormModal';
 import { CompanyAttendanceModal } from '../../components/hr/CompanyAttendanceModal';
@@ -14,6 +15,7 @@ interface ThemeConfig {
 }
 
 export function HrCompanies() {
+  const navigate = useNavigate();
   const [companies, setCompanies] = useState<CompanyData[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -123,8 +125,7 @@ export function HrCompanies() {
   };
 
   const openEditModal = (company: CompanyData) => {
-    setEditingCompany(company);
-    setIsModalOpen(true);
+    navigate(`/hr/company/${company.id || encodeURIComponent(company.name)}`);
   };
 
   const getThemeConfig = (company: CompanyData): ThemeConfig => {
@@ -325,7 +326,7 @@ export function HrCompanies() {
                         onClick={() => openEditModal(company)}
                         className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/20 text-slate-800 dark:text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
                       >
-                        <Pencil className="w-3 h-3" /> Edit
+                        <Pencil className="w-3 h-3" /> Manage
                       </button>
                       <button
                         onClick={() => setDeletingCompany(company)}
@@ -425,7 +426,7 @@ export function HrCompanies() {
                             onClick={() => openEditModal(company)}
                             className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/20 text-slate-700 dark:text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
                           >
-                            <Pencil className="w-3 h-3" /> Edit
+                            <Pencil className="w-3 h-3" /> Manage
                           </button>
                           <button
                             onClick={() => setDeletingCompany(company)}

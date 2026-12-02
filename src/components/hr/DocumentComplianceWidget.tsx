@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { AlertCircle, Clock, FileCheck, RefreshCw, MessageSquare } from 'lucide-react';
-import type { User } from '../../types';
+import { AlertCircle, Clock, FileCheck, RefreshCw, MessageSquare, Car, Building2 } from 'lucide-react';
+import type { User, CompanyVehicle, CompanyDocument } from '../../types';
 import { DocumentRenewalModal } from './DocumentRenewalModal';
 import { sendDocumentExpiryWhatsAppNotice } from '../../lib/whatsappService';
 import { renewEmployeeDocumentInDb } from '../../lib/databaseService';
+import { getDaysRemaining, renewCompanyDocumentInDb, renewVehicleExpiry } from '../../lib/fleetService';
 
 interface ComplianceItem {
-  employeeId: string;
-  employeeName: string;
-  employeePhone?: string;
-  employeeCompany: string;
+  category: 'employee' | 'vehicle-mulkiya' | 'vehicle-insurance' | 'company-doc';
+  entityId: string;
+  titleName: string;
+  phone?: string;
+  companyLabel: string;
   documentId: string;
   documentName: string;
   documentType: string;
@@ -21,71 +23,143 @@ interface ComplianceItem {
 
 interface DocumentComplianceWidgetProps {
   employees: User[];
+  vehicles?: CompanyVehicle[];
+  companyDocuments?: CompanyDocument[];
   onEmployeeUpdate?: (updatedEmployees: User[]) => void;
+  onFleetRefresh?: () => void;
 }
 
-export function DocumentComplianceWidget({ employees, onEmployeeUpdate }: DocumentComplianceWidgetProps) {
-  const [selectedFilter, setSelectedFilter] = useState<'all' | 'expired' | 'expiring' | 'visit'>('all');
+export function DocumentComplianceWidget({
+  employees,
+  vehicles = [],
+  companyDocuments = [],
+  onEmployeeUpdate,
+  onFleetRefresh
+}: DocumentComplianceWidgetProps) {
+  const [selectedFilter, setSelectedFilter] = useState<'all' | 'expired' | 'expiring' | 'visit' | 'fleet'>('all');
   const [renewalTarget, setRenewalTarget] = useState<{
+    category: ComplianceItem['category'];
     employeeName: string;
     employeeId: string;
     documentItem: { id: string; name: string; type: string; expiryDate?: string; number?: string };
   } | null>(null);
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  // Scan employees and calculate expiring/expired items
+  // Scan employees, vehicles, and company documents for expiring/expired items
   const items: ComplianceItem[] = [];
   let expiredCount = 0;
   let expiringSoonCount = 0;
   let visitVisaCount = 0;
   let workVisaCount = 0;
+  let fleetAlertsCount = 0;
+
+  const pushIfDue = (item: Omit<ComplianceItem, 'daysRemaining'>) => {
+    const daysRemaining = getDaysRemaining(item.expiryDate);
+    if (daysRemaining === null || daysRemaining > 30) return;
+    if (daysRemaining < 0) expiredCount++;
+    else expiringSoonCount++;
+    if (item.category !== 'employee') fleetAlertsCount++;
+    items.push({ ...item, daysRemaining });
+  };
 
   employees.forEach(emp => {
     emp.documents?.forEach(doc => {
       if (doc.visaType === 'Visit Visa') visitVisaCount++;
       if (doc.visaType === 'Work Visa') workVisaCount++;
-
       if (doc.expiryDate) {
-        const expDate = new Date(doc.expiryDate);
-        expDate.setHours(0, 0, 0, 0);
-        const diffTime = expDate.getTime() - today.getTime();
-        const daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-        if (daysRemaining <= 30) {
-          if (daysRemaining < 0) expiredCount++;
-          else expiringSoonCount++;
-
-          items.push({
-            employeeId: emp.id,
-            employeeName: emp.name,
-            employeePhone: emp.phone,
-            employeeCompany: emp.company || emp.company_id || 'Company',
-            documentId: doc.id,
-            documentName: doc.name,
-            documentType: doc.type,
-            visaType: doc.visaType,
-            documentNumber: doc.number,
-            expiryDate: doc.expiryDate,
-            daysRemaining
-          });
-        }
+        pushIfDue({
+          category: 'employee',
+          entityId: emp.id,
+          titleName: emp.name,
+          phone: emp.phone,
+          companyLabel: emp.company || emp.company_id || 'Company',
+          documentId: doc.id,
+          documentName: doc.name,
+          documentType: doc.type,
+          visaType: doc.visaType,
+          documentNumber: doc.number,
+          expiryDate: doc.expiryDate,
+        });
       }
     });
   });
+
+  vehicles.forEach(v => {
+    const label = `${v.make_model} (${v.plate_number})`;
+    const comp = v.company_name || 'Company';
+    if (v.mulkiya_expiry) {
+      pushIfDue({
+        category: 'vehicle-mulkiya',
+        entityId: v.id,
+        titleName: label,
+        companyLabel: comp,
+        documentId: v.id,
+        documentName: 'Vehicle Mulkiya',
+        documentType: 'Mulkiya Registration',
+        documentNumber: v.mulkiya_number,
+        expiryDate: v.mulkiya_expiry,
+      });
+    }
+    if (v.insurance_expiry) {
+      pushIfDue({
+        category: 'vehicle-insurance',
+        entityId: v.id,
+        titleName: label,
+        companyLabel: comp,
+        documentId: v.id,
+        documentName: 'Car Insurance',
+        documentType: v.insurance_type || 'Insurance',
+        documentNumber: v.insurance_policy_number,
+        expiryDate: v.insurance_expiry,
+      });
+    }
+  });
+
+  companyDocuments.forEach(d => {
+    if (d.expiry_date) {
+      pushIfDue({
+        category: 'company-doc',
+        entityId: d.id,
+        titleName: d.document_name,
+        companyLabel: d.company_name || 'Company',
+        documentId: d.id,
+        documentName: d.document_type,
+        documentType: d.document_type,
+        documentNumber: d.document_number,
+        expiryDate: d.expiry_date,
+      });
+    }
+  });
+
+  items.sort((a, b) => a.daysRemaining - b.daysRemaining);
 
   const filteredItems = items.filter(item => {
     if (selectedFilter === 'expired') return item.daysRemaining < 0;
     if (selectedFilter === 'expiring') return item.daysRemaining >= 0 && item.daysRemaining <= 30;
     if (selectedFilter === 'visit') return item.visaType === 'Visit Visa';
+    if (selectedFilter === 'fleet') return item.category !== 'employee';
     return true;
   });
 
   const handleWidgetRenew = async (docId: string, newExpiryDate: string, newNumber?: string, attachedFile?: string) => {
     if (!renewalTarget) return;
 
-    // Persist renewal into Supabase database
+    if (renewalTarget.category === 'vehicle-mulkiya') {
+      await renewVehicleExpiry(docId, 'mulkiya_expiry', newExpiryDate, newNumber, attachedFile);
+      onFleetRefresh?.();
+      return;
+    }
+    if (renewalTarget.category === 'vehicle-insurance') {
+      await renewVehicleExpiry(docId, 'insurance_expiry', newExpiryDate, newNumber, attachedFile);
+      onFleetRefresh?.();
+      return;
+    }
+    if (renewalTarget.category === 'company-doc') {
+      await renewCompanyDocumentInDb(docId, newExpiryDate, newNumber, attachedFile);
+      onFleetRefresh?.();
+      return;
+    }
+
+    // Persist employee document renewal into Supabase database
     await renewEmployeeDocumentInDb(renewalTarget.employeeId, docId, newExpiryDate, newNumber, attachedFile);
 
     const updatedEmployees = employees.map(emp => {
@@ -160,6 +234,12 @@ export function DocumentComplianceWidget({ employees, onEmployeeUpdate }: Docume
           >
             🛂 Visit Visas ({visitVisaCount})
           </button>
+          <button
+            onClick={() => setSelectedFilter('fleet')}
+            className={`px-3 py-1 rounded-lg font-semibold transition-colors ${selectedFilter === 'fleet' ? 'bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-500/30' : 'text-slate-600 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white'}`}
+          >
+            🚗 Vehicles & Co. Docs ({fleetAlertsCount})
+          </button>
         </div>
       </div>
 
@@ -195,18 +275,22 @@ export function DocumentComplianceWidget({ employees, onEmployeeUpdate }: Docume
         {filteredItems.length > 0 ? (
           filteredItems.map((item, idx) => (
             <div
-              key={`${item.employeeId}-${item.documentId}-${idx}`}
+              key={`${item.category}-${item.entityId}-${item.documentId}-${idx}`}
               className="flex flex-col md:flex-row md:items-center justify-between p-4 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/5 hover:border-slate-300 dark:hover:border-white/10 rounded-xl gap-4 transition-all"
             >
               <div className="flex items-center gap-3.5">
                 <div className={`p-2.5 rounded-xl ${item.daysRemaining < 0 ? 'bg-red-500/20 text-red-600 dark:text-red-400' : 'bg-amber-500/20 text-amber-600 dark:text-amber-400'}`}>
-                  {item.daysRemaining < 0 ? <AlertCircle className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
+                  {item.category === 'vehicle-mulkiya' || item.category === 'vehicle-insurance'
+                    ? <Car className="w-5 h-5" />
+                    : item.category === 'company-doc'
+                      ? <Building2 className="w-5 h-5" />
+                      : item.daysRemaining < 0 ? <AlertCircle className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
                 </div>
 
                 <div className="space-y-0.5 text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="text-slate-900 dark:text-white font-bold text-sm">{item.employeeName}</span>
-                    <span className="text-slate-500 dark:text-gray-400 text-[11px]">({item.employeeCompany})</span>
+                    <span className="text-slate-900 dark:text-white font-bold text-sm">{item.titleName}</span>
+                    <span className="text-slate-500 dark:text-gray-400 text-[11px]">({item.companyLabel})</span>
                   </div>
 
                   <div className="flex items-center gap-2 text-slate-600 dark:text-gray-300">
@@ -233,27 +317,30 @@ export function DocumentComplianceWidget({ employees, onEmployeeUpdate }: Docume
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => sendDocumentExpiryWhatsAppNotice({
-                      employeeName: item.employeeName,
-                      phone: item.employeePhone,
-                      companyName: item.employeeCompany,
-                      documentName: item.documentName,
-                      documentType: item.documentType,
-                      expiryDate: item.expiryDate,
-                      daysRemaining: item.daysRemaining
-                    })}
-                    className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
-                    title="Send WhatsApp Expiry Reminder"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>WhatsApp</span>
-                  </button>
+                  {item.category === 'employee' && (
+                    <button
+                      onClick={() => sendDocumentExpiryWhatsAppNotice({
+                        employeeName: item.titleName,
+                        phone: item.phone,
+                        companyName: item.companyLabel,
+                        documentName: item.documentName,
+                        documentType: item.documentType,
+                        expiryDate: item.expiryDate,
+                        daysRemaining: item.daysRemaining
+                      })}
+                      className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
+                      title="Send WhatsApp Expiry Reminder"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>WhatsApp</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={() => setRenewalTarget({
-                      employeeName: item.employeeName,
-                      employeeId: item.employeeId,
+                      category: item.category,
+                      employeeName: item.titleName,
+                      employeeId: item.entityId,
                       documentItem: {
                         id: item.documentId,
                         name: item.documentName,

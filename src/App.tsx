@@ -7,7 +7,7 @@ import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { InstallPrompt } from './components/pwa/InstallPrompt';
 import { OfflineBanner } from './components/pwa/OfflineBanner';
 import { DashboardLayout } from './components/layout/DashboardLayout';
-import { AlertCircle, Users, CalendarX, MapPin, Building2, LayoutDashboard, FileSpreadsheet, Loader2 } from 'lucide-react';
+import { AlertCircle, Users, CalendarX, MapPin, Building2, LayoutDashboard, FileSpreadsheet, Loader2, Car } from 'lucide-react';
 
 // Lazy load page components for dynamic bundle chunking
 const Login = lazy(() => import('./pages/Login').then(m => ({ default: m.Login })));
@@ -17,6 +17,8 @@ const AccountantDashboard = lazy(() => import('./pages/AccountantDashboard').the
 const HrOverview = lazy(() => import('./pages/hr/HrOverview').then(m => ({ default: m.HrOverview })));
 const HrExceptions = lazy(() => import('./pages/hr/HrExceptions').then(m => ({ default: m.HrExceptions })));
 const HrCompanies = lazy(() => import('./pages/hr/HrCompanies').then(m => ({ default: m.HrCompanies })));
+const HrCompanyProfile = lazy(() => import('./pages/hr/HrCompanyProfile').then(m => ({ default: m.HrCompanyProfile })));
+const HrVehicles = lazy(() => import('./pages/hr/HrVehicles').then(m => ({ default: m.HrVehicles })));
 const HrDirectory = lazy(() => import('./pages/hr/HrDirectory').then(m => ({ default: m.HrDirectory })));
 const HrEmployeeProfile = lazy(() => import('./pages/hr/HrEmployeeProfile').then(m => ({ default: m.HrEmployeeProfile })));
 const HrLeaves = lazy(() => import('./pages/hr/HrLeaves').then(m => ({ default: m.HrLeaves })));
@@ -37,6 +39,7 @@ const hrLinks = [
   { label: 'Overview', path: '/hr/overview', icon: LayoutDashboard },
   { label: 'Exceptions', path: '/hr/exceptions', icon: AlertCircle },
   { label: 'Companies', path: '/hr/companies', icon: Building2 },
+  { label: 'Vehicles', path: '/hr/vehicles', icon: Car },
   { label: 'Directory', path: '/hr/directory', icon: Users },
   { label: 'Leaves', path: '/hr/leaves', icon: CalendarX },
   { label: 'Reports', path: '/hr/reports', icon: FileSpreadsheet },
@@ -66,6 +69,8 @@ function App() {
                       <Route path="overview" element={<HrOverview />} />
                       <Route path="exceptions" element={<HrExceptions />} />
                       <Route path="companies" element={<HrCompanies />} />
+                      <Route path="company/:id" element={<HrCompanyProfile />} />
+                      <Route path="vehicles" element={<HrVehicles />} />
                       <Route path="directory" element={<HrDirectory />} />
                       <Route path="employee/:id" element={<HrEmployeeProfile />} />
                       <Route path="leaves" element={<HrLeaves />} />

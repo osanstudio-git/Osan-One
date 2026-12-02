@@ -16,7 +16,8 @@ import {
   invalidateCompanyCache
 } from '../../lib/databaseService';
 import { supabase } from '../../lib/supabase';
-import type { User, Company } from '../../types';
+import { getCompanyVehicles, getCompanyDocuments } from '../../lib/fleetService';
+import type { User, Company, CompanyVehicle, CompanyDocument } from '../../types';
 
 const defaultAttendanceData = [
   { day: 'Sun', onTime: 0, late: 0, absent: 0 },
@@ -53,6 +54,8 @@ export function HrOverview() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<any[]>([]);
   const [exceptions, setExceptions] = useState<any[]>([]);
+  const [vehicles, setVehicles] = useState<CompanyVehicle[]>([]);
+  const [companyDocuments, setCompanyDocuments] = useState<CompanyDocument[]>([]);
   const [attendanceData, setAttendanceData] = useState(defaultAttendanceData);
 
   const loadData = (force = false) => {
@@ -61,12 +64,16 @@ export function HrOverview() {
       getCompanies(force),
       getLeaveRequestsFromDb(),
       getAttendanceExceptionsFromDb(),
-      getRecentAttendanceTrendFromDb(7)
-    ]).then(([empData, compData, leaveData, excData, trendData]) => {
+      getRecentAttendanceTrendFromDb(7),
+      getCompanyVehicles(),
+      getCompanyDocuments()
+    ]).then(([empData, compData, leaveData, excData, trendData, vehRes, docRes]) => {
       setEmployees(empData);
       setCompanies(compData);
       setLeaveRequests(leaveData);
       setExceptions(excData);
+      setVehicles(vehRes.vehicles);
+      setCompanyDocuments(docRes.documents);
       if (trendData && trendData.length > 0) {
         setAttendanceData(trendData);
       }
@@ -309,7 +316,13 @@ export function HrOverview() {
       </div>
 
       {/* Document & Visa Compliance Alert Center */}
-      <DocumentComplianceWidget employees={employees} onEmployeeUpdate={setEmployees} />
+      <DocumentComplianceWidget
+        employees={employees}
+        vehicles={vehicles}
+        companyDocuments={companyDocuments}
+        onEmployeeUpdate={setEmployees}
+        onFleetRefresh={() => loadData()}
+      />
     </div>
   );
 }
