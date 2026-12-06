@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Calendar, ChevronDown, ShieldAlert, UploadCloud, FileText, CheckCircle2, Trash2, Plus } from 'lucide-react';
-import type { LeaveType } from '../../types';
+import type { LeaveType, DayPortion } from '../../types';
 import { useLanguage } from '../../contexts/LanguageContext';
 
 interface LeaveModalProps {
@@ -12,17 +12,24 @@ interface LeaveModalProps {
   userProfile?: any;
 }
 
+const HALF_DAY_ELIGIBLE_TYPES: LeaveType[] = ['Yearly', 'Sick', 'Unpaid'];
+
 export function LeaveModal({ isOpen, onClose, onSubmit, userProfile }: LeaveModalProps) {
   const { t, language } = useLanguage();
   const isArabic = language === 'ar';
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [leaveType, setLeaveType] = useState<LeaveType>('Yearly');
+  const [durationMode, setDurationMode] = useState<'full' | 'half'>('full');
+  const [halfDayPeriod, setHalfDayPeriod] = useState<'first_half' | 'second_half'>('first_half');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [notes, setNotes] = useState('');
   const [medicalFiles, setMedicalFiles] = useState<File[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const supportsHalfDay = HALF_DAY_ELIGIBLE_TYPES.includes(leaveType);
+  const isHalfDay = supportsHalfDay && durationMode === 'half';
 
   // Derive user details based on registered employee profile in database
   const gender = useMemo<'Male' | 'Female'>(() => {
@@ -51,7 +58,19 @@ export function LeaveModal({ isOpen, onClose, onSubmit, userProfile }: LeaveModa
 
   // Calculate requested duration in days (excluding weekends for Yearly leave)
   const requestDurationDays = useMemo(() => {
-    if (!startDate || !endDate) return 0;
+    if (!startDate) return 0;
+    if (isHalfDay) {
+      if (leaveType === 'Yearly') {
+        const dayOfWeek = new Date(startDate).getDay();
+        const isOmani = nationality === 'OMAN' || nationality === 'Omani';
+        if (isOmani ? (dayOfWeek === 5 || dayOfWeek === 6) : dayOfWeek === 5) {
+          return 0;
+        }
+      }
+      return 0.5;
+    }
+
+    if (!endDate) return 0;
     const start = new Date(startDate);
     const end = new Date(endDate);
 
@@ -78,7 +97,7 @@ export function LeaveModal({ isOpen, onClose, onSubmit, userProfile }: LeaveModa
       current.setDate(current.getDate() + 1);
     }
     return daysCount;
-  }, [startDate, endDate, leaveType, nationality]);
+  }, [startDate, endDate, leaveType, nationality, isHalfDay]);
 
   // Enforce Sick Leave Wage structure warning
   const sickLeaveWageInfo = useMemo(() => {
@@ -171,18 +190,33 @@ export function LeaveModal({ isOpen, onClose, onSubmit, userProfile }: LeaveModa
       return;
     }
 
+    const effectiveEndDate = isHalfDay ? startDate : endDate;
+    if (!startDate || !effectiveEndDate) {
+      alert('Please select valid dates.');
+      return;
+    }
+
+    if (isHalfDay && requestDurationDays === 0) {
+      alert('Half-day yearly leave cannot be requested on a weekend rest day.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
+      const dayPortion: DayPortion = isHalfDay ? halfDayPeriod : 'full';
       await onSubmit({
         leaveType,
         startDate,
-        endDate,
+        endDate: effectiveEndDate,
         durationDays: requestDurationDays,
+        dayPortion,
         notes,
         files: leaveType === 'Sick' ? medicalFiles : [],
         file: leaveType === 'Sick' ? (medicalFiles[0] || undefined) : undefined,
       });
       setMedicalFiles([]);
+      setDurationMode('full');
+      setHalfDayPeriod('first_half');
       setStartDate('');
       setEndDate('');
       setNotes('');
@@ -252,7 +286,13 @@ export function LeaveModal({ isOpen, onClose, onSubmit, userProfile }: LeaveModa
                 <div className="relative">
                   <select
                     value={leaveType}
-                    onChange={(e) => setLeaveType(e.target.value as LeaveType)}
+                    onChange={(e) => {
+                      const next = e.target.value as LeaveType;
+                      setLeaveType(next);
+                      if (!HALF_DAY_ELIGIBLE_TYPES.includes(next)) {
+                        setDurationMode('full');
+                      }
+                    }}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-white/10 rounded-2xl py-3 px-4 text-slate-900 dark:text-white font-semibold appearance-none focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all text-xs cursor-pointer"
                   >
                     <option value="Yearly" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">Yearly Leave (30 Days)</option>
@@ -293,38 +333,116 @@ export function LeaveModal({ isOpen, onClose, onSubmit, userProfile }: LeaveModa
                 </div>
               </div>
 
-              {/* Date Pickers */}
-              <div className="grid grid-cols-2 gap-4">
+              {/* Leave Duration Type (Full Day vs Half Day) */}
+              {supportsHalfDay && (
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-700 dark:text-gray-300 uppercase tracking-wider">Start Date *</label>
+                  <label className="text-xs font-bold text-slate-700 dark:text-gray-300 uppercase tracking-wider">
+                    {isArabic ? 'مدة الإجازة' : 'Leave Duration *'}
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-2xl">
+                    <button
+                      type="button"
+                      onClick={() => setDurationMode('full')}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                        durationMode === 'full'
+                          ? 'bg-white dark:bg-slate-800 text-primary shadow-sm border border-primary/20'
+                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {isArabic ? 'يوم كامل' : 'Full Day(s)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDurationMode('half');
+                        if (startDate) setEndDate(startDate);
+                      }}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                        durationMode === 'half'
+                          ? 'bg-white dark:bg-slate-800 text-primary shadow-sm border border-primary/20'
+                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {isArabic ? 'نصف يوم (0.5)' : 'Half Day (0.5 Day)'}
+                    </button>
+                  </div>
+
+                  {isHalfDay && (
+                    <div className="grid grid-cols-2 gap-2 pt-1 animate-in fade-in duration-150">
+                      <button
+                        type="button"
+                        onClick={() => setHalfDayPeriod('first_half')}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                          halfDayPeriod === 'first_half'
+                            ? 'bg-amber-500/10 border-amber-500/40 text-amber-700 dark:text-amber-300 shadow-xs'
+                            : 'bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-gray-400'
+                        }`}
+                      >
+                        <span>☀️ {isArabic ? 'النصف الأول' : 'First Half'}</span>
+                        <span className="text-[10px] opacity-80">{isArabic ? 'الفترة الصباحية' : 'Morning Session'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHalfDayPeriod('second_half')}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                          halfDayPeriod === 'second_half'
+                            ? 'bg-indigo-500/10 border-indigo-500/40 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                            : 'bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-gray-400'
+                        }`}
+                      >
+                        <span>🌆 {isArabic ? 'النصف الثاني' : 'Second Half'}</span>
+                        <span className="text-[10px] opacity-80">{isArabic ? 'الفترة المسائية' : 'Afternoon Session'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Date Pickers */}
+              <div className={`grid ${isHalfDay ? 'grid-cols-1' : 'grid-cols-2'} gap-4`}>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-700 dark:text-gray-300 uppercase tracking-wider">
+                    {isHalfDay ? (isArabic ? 'تاريخ الإجازة *' : 'Leave Date *') : 'Start Date *'}
+                  </label>
                   <div className="relative">
                     <input
                       type="date"
                       required
                       value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
+                      onChange={(e) => {
+                        setStartDate(e.target.value);
+                        if (isHalfDay) setEndDate(e.target.value);
+                      }}
                       className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-white/10 rounded-2xl py-3 pl-11 pr-4 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all text-xs"
                     />
                     <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-700 dark:text-gray-300 uppercase tracking-wider">End Date *</label>
-                  <div className="relative">
-                    <input
-                      type="date"
-                      required
-                      value={endDate}
-                      onChange={(e) => setEndDate(e.target.value)}
-                      min={startDate}
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-white/10 rounded-2xl py-3 pl-11 pr-4 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all text-xs"
-                    />
-                    <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                {!isHalfDay && (
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-700 dark:text-gray-300 uppercase tracking-wider">End Date *</label>
+                    <div className="relative">
+                      <input
+                        type="date"
+                        required
+                        value={endDate}
+                        onChange={(e) => setEndDate(e.target.value)}
+                        min={startDate}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-white/10 rounded-2xl py-3 pl-11 pr-4 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all text-xs"
+                      />
+                      <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Duration & Sick Pay warnings */}
+              {isHalfDay && startDate && requestDurationDays === 0 && (
+                <div className="p-3 bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 rounded-2xl text-xs font-bold">
+                  {isArabic ? 'لا يمكن طلب نصف يوم إجازة سنوية في يوم عطلة نهاية الأسبوع.' : 'Selected date is a weekend rest day. Please pick a working day for Half-Day Yearly Leave.'}
+                </div>
+              )}
+
               {requestDurationDays > 0 && (
                 <div className="p-4 bg-slate-50 dark:bg-white/5 rounded-2xl border border-slate-200 dark:border-white/10 space-y-2 text-xs">
                   <div className="flex justify-between items-center">
@@ -333,7 +451,12 @@ export function LeaveModal({ isOpen, onClose, onSubmit, userProfile }: LeaveModa
                     </span>
                     <span className="font-extrabold text-slate-900 dark:text-white text-right">
                       {requestDurationDays} {t('days')}
-                      {leaveType === 'Yearly' && (
+                      {isHalfDay && (
+                        <span className="ml-1.5 text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-extrabold">
+                          {halfDayPeriod === 'first_half' ? (isArabic ? 'النصف الأول' : 'First Half') : (isArabic ? 'النصف الثاني' : 'Second Half')}
+                        </span>
+                      )}
+                      {leaveType === 'Yearly' && !isHalfDay && (
                         <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block font-bold mt-0.5">
                           ({isArabic ? 'باستثناء عطلات نهاية الأسبوع' : `excluding ${nationality === 'OMAN' || nationality === 'Omani' ? 'Fri/Sat' : 'Fri'} weekends`})
                         </span>

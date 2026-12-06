@@ -127,12 +127,16 @@ export interface AttendanceLog {
   shift_type?: ShiftType;
 }
 
+export type DayPortion = 'full' | 'first_half' | 'second_half';
+
 export interface LeaveRequest {
   id: string;
   user_id: string;
   leave_type: LeaveType;
   start_date: string;
   end_date: string;
+  duration_days?: number;
+  day_portion?: DayPortion;
   status: LeaveStatus;
   document_url?: string;
 }

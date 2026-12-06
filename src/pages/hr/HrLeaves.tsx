@@ -567,9 +567,14 @@ export function HrLeaves() {
                         <div className="font-bold text-slate-900 dark:text-white text-sm font-mono">
                           {info.dateText}
                         </div>
-                        <div className="text-[11px] font-bold text-slate-500 dark:text-gray-400 flex items-center gap-1 pt-0.5">
+                        <div className="text-[11px] font-bold text-slate-500 dark:text-gray-400 flex items-center gap-1.5 pt-0.5 flex-wrap">
                           <Clock className="w-3 h-3 text-slate-400" />
                           <span>{info.count} {info.count === 1 ? 'Day' : 'Days'} Taken</span>
+                          {leave.dayPortion && leave.dayPortion !== 'full' && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 text-[10px] font-extrabold">
+                              {leave.dayPortion === 'first_half' ? '☀️ First Half' : '🌆 Second Half'}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -798,9 +803,14 @@ export function HrLeaves() {
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] font-bold text-slate-500 dark:text-gray-400 flex items-center gap-1">
+                            <div className="text-[11px] font-bold text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap">
                               <Clock className="w-3 h-3 text-slate-400" />
                               <span>{info.count} {info.count === 1 ? 'Day' : 'Days'} Taken</span>
+                              {leave.dayPortion && leave.dayPortion !== 'full' && (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 text-[10px] font-extrabold">
+                                  {leave.dayPortion === 'first_half' ? '☀️ First Half' : '🌆 Second Half'}
+                                </span>
+                              )}
                             </div>
                           </div>
                         );

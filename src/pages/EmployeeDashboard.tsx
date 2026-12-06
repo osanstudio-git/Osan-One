@@ -572,7 +572,8 @@ export function EmployeeDashboard() {
         leaveType: data.leaveType,
         startDate: data.startDate,
         endDate: data.endDate,
-        durationDays: data.durationDays || 1,
+        durationDays: data.durationDays ?? 1,
+        dayPortion: data.dayPortion || 'full',
         documentUrl,
         notes: data.notes,
       });
@@ -1274,7 +1275,7 @@ export function EmployeeDashboard() {
                               <span className="whitespace-nowrap font-semibold">{l.endDate}</span>
                             </div>
                             <span className="font-extrabold text-xs px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white shrink-0">
-                              {l.durationDays}d
+                              {l.durationDays}d{l.dayPortion === 'first_half' ? ' • First Half' : l.dayPortion === 'second_half' ? ' • Second Half' : ''}
                             </span>
                           </div>
 
@@ -1384,7 +1385,7 @@ export function EmployeeDashboard() {
                                 <span className="text-slate-400 mx-1.5">➔</span>
                                 <span className="font-semibold">{l.endDate}</span>
                                 <span className="ml-2 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/10 font-bold text-slate-900 dark:text-white text-[11px]">
-                                  {l.durationDays}d
+                                  {l.durationDays}d{l.dayPortion === 'first_half' ? ' • First Half' : l.dayPortion === 'second_half' ? ' • Second Half' : ''}
                                 </span>
                               </td>
 

@@ -1319,9 +1319,20 @@ export async function getLeaveRequestsFromDb(): Promise<any[]> {
 
     return data.map(r => {
       const u = userMap[r.user_id] || {};
+      const notesRaw = (r as any).rejection_reason || (r as any).reason || (r as any).notes || '';
+      const dayPortion: 'full' | 'first_half' | 'second_half' =
+        (r as any).day_portion === 'first_half' || notesRaw.includes('[Half Day: First Half]')
+          ? 'first_half'
+          : (r as any).day_portion === 'second_half' || notesRaw.includes('[Half Day: Second Half]')
+            ? 'second_half'
+            : 'full';
       const start = new Date(r.start_date);
       const end = new Date(r.end_date);
-      const durationDays = r.duration_days || Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+      const durationDays = r.duration_days
+        ? Number(r.duration_days)
+        : dayPortion !== 'full'
+          ? 0.5
+          : Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1);
 
       return {
         id: r.id,
@@ -1333,6 +1344,7 @@ export async function getLeaveRequestsFromDb(): Promise<any[]> {
         start: r.start_date,
         end: r.end_date,
         durationDays,
+        dayPortion,
         status: r.status || 'Pending',
         balances: {
           yearly: u.leave_balance_yearly ?? 30,
@@ -1340,7 +1352,7 @@ export async function getLeaveRequestsFromDb(): Promise<any[]> {
         },
         sickDaysUsed: userSickDaysUsed[r.user_id] || 0,
         documentUrl: r.document_url,
-        notes: (r as any).rejection_reason || (r as any).reason || (r as any).notes || null,
+        notes: notesRaw || null,
         createdAt: r.created_at
       };
     });
@@ -1375,10 +1387,21 @@ export async function getEmployeeLeaveRequestsFromDb(userId: string, email?: str
     }
 
     return (data || []).map(r => {
+      const notesRaw = (r as any).rejection_reason || (r as any).reason || (r as any).notes || '';
+      const dayPortion: 'full' | 'first_half' | 'second_half' =
+        (r as any).day_portion === 'first_half' || notesRaw.includes('[Half Day: First Half]')
+          ? 'first_half'
+          : (r as any).day_portion === 'second_half' || notesRaw.includes('[Half Day: Second Half]')
+            ? 'second_half'
+            : 'full';
       const start = new Date(r.start_date);
       const end = new Date(r.end_date);
       const diffTime = Math.abs(end.getTime() - start.getTime());
-      const durationDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+      const durationDays = (r as any).duration_days
+        ? Number((r as any).duration_days)
+        : dayPortion !== 'full'
+          ? 0.5
+          : Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
 
       return {
         id: r.id,
@@ -1387,9 +1410,10 @@ export async function getEmployeeLeaveRequestsFromDb(userId: string, email?: str
         startDate: r.start_date,
         endDate: r.end_date,
         durationDays,
+        dayPortion,
         status: (r.status || 'Pending') as 'Pending' | 'Approved' | 'Rejected',
         documentUrl: r.document_url,
-        notes: (r as any).rejection_reason || (r as any).reason || (r as any).notes || null,
+        notes: notesRaw || null,
         createdAt: r.created_at
       };
     });
@@ -1406,6 +1430,7 @@ export async function createLeaveRequestInDb(request: {
   startDate: string;
   endDate: string;
   durationDays?: number;
+  dayPortion?: 'full' | 'first_half' | 'second_half';
   documentUrl?: string;
   notes?: string;
 }): Promise<{ success: boolean; error?: string }> {
@@ -1460,6 +1485,14 @@ export async function createLeaveRequestInDb(request: {
     }
 
     // 3. Insert cleanly matching Supabase leave_requests schema with resilient fallback
+    const dayPortion = request.dayPortion || 'full';
+    const halfDayTag = dayPortion === 'first_half'
+      ? '[Half Day: First Half]'
+      : dayPortion === 'second_half'
+        ? '[Half Day: Second Half]'
+        : '';
+    const effectiveNotes = [halfDayTag, request.notes?.trim()].filter(Boolean).join(' ').trim();
+
     const basePayload: any = {
       user_id: validUserId,
       leave_type: dbLeaveType,
@@ -1469,44 +1502,50 @@ export async function createLeaveRequestInDb(request: {
       status: 'Pending'
     };
 
+    const extendedPayload: any = {
+      ...basePayload,
+      ...(request.durationDays !== undefined ? { duration_days: request.durationDays } : {}),
+      ...(dayPortion ? { day_portion: dayPortion } : {}),
+      ...(effectiveNotes ? { rejection_reason: effectiveNotes } : {})
+    };
+
     let insertError: any = null;
-    if (request.notes) {
-      // First try with rejection_reason if present in schema
-      const { error: err1 } = await supabase
-        .from('leave_requests')
-        .insert([{ ...basePayload, rejection_reason: request.notes }])
-        .select();
+    const { error: firstErr } = await supabase
+      .from('leave_requests')
+      .insert([extendedPayload])
+      .select();
 
-      if (!err1) {
-        return { success: true };
-      }
-
-      if (err1.message?.includes('rejection_reason') || err1.message?.includes('schema cache')) {
-        // Fallback: try reason column or standard base payload
-        const { error: err2 } = await supabase
-          .from('leave_requests')
-          .insert([{ ...basePayload, reason: request.notes }])
-          .select();
-
-        if (!err2) {
-          return { success: true };
-        }
-
-        const { error: err3 } = await supabase
-          .from('leave_requests')
-          .insert([basePayload])
-          .select();
-        insertError = err3;
-      } else {
-        insertError = err1;
-      }
-    } else {
-      const { error: err } = await supabase
-        .from('leave_requests')
-        .insert([basePayload])
-        .select();
-      insertError = err;
+    if (!firstErr) {
+      return { success: true };
     }
+
+    // Fallback when optional columns (duration_days, day_portion, rejection_reason) don't exist yet
+    const fallbackPayload: any = { ...basePayload };
+    if (effectiveNotes && !firstErr.message?.includes('rejection_reason')) {
+      fallbackPayload.rejection_reason = effectiveNotes;
+    }
+    const { error: fallbackErr } = await supabase
+      .from('leave_requests')
+      .insert([fallbackPayload])
+      .select();
+
+    if (!fallbackErr) {
+      return { success: true };
+    }
+
+    if (effectiveNotes) {
+      const { error: err2 } = await supabase
+        .from('leave_requests')
+        .insert([{ ...basePayload, reason: effectiveNotes }])
+        .select();
+      if (!err2) return { success: true };
+    }
+
+    const { error: err3 } = await supabase
+      .from('leave_requests')
+      .insert([basePayload])
+      .select();
+    insertError = err3;
 
     if (insertError) {
       console.error('Supabase createLeaveRequest error:', insertError.message);
@@ -1699,9 +1738,18 @@ export async function updateLeaveRequestStatusInDb(id: string, status: 'Approved
     // Auto-deduct employee balance if Approved
     if (status === 'Approved' && currentLeave?.user_id) {
       const leaveType = (currentLeave.leave_type || '').toLowerCase();
+      const notesText = (currentLeave as any).rejection_reason || (currentLeave as any).reason || (currentLeave as any).notes || '';
+      const isHalfDay =
+        (currentLeave as any).day_portion === 'first_half' ||
+        (currentLeave as any).day_portion === 'second_half' ||
+        notesText.includes('[Half Day:');
       const start = new Date(currentLeave.start_date);
       const end = new Date(currentLeave.end_date);
-      const days = currentLeave.duration_days || Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+      const days = currentLeave.duration_days
+        ? Number(currentLeave.duration_days)
+        : isHalfDay
+          ? 0.5
+          : Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1);
 
       const { data: userRecord } = await supabase
         .from('users')
@@ -1711,10 +1759,10 @@ export async function updateLeaveRequestStatusInDb(id: string, status: 'Approved
 
       if (userRecord) {
         if (leaveType.includes('yearly') || leaveType.includes('annual')) {
-          const newBal = Math.max(0, (userRecord.leave_balance_yearly ?? 30) - days);
+          const newBal = Math.max(0, Number(((userRecord.leave_balance_yearly ?? 30) - days).toFixed(1)));
           await supabase.from('users').update({ leave_balance_yearly: newBal }).eq('id', currentLeave.user_id);
         } else if (leaveType.includes('sick')) {
-          const newBal = Math.max(0, (userRecord.leave_balance_sick ?? 14) - days);
+          const newBal = Math.max(0, Number(((userRecord.leave_balance_sick ?? 14) - days).toFixed(1)));
           await supabase.from('users').update({ leave_balance_sick: newBal }).eq('id', currentLeave.user_id);
         }
       }
