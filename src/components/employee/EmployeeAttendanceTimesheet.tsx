@@ -225,13 +225,31 @@ export function EmployeeAttendanceTimesheet({
       let shiftDurationText = '0m';
       let totalMinutesWorked = 0;
       let lateMinutes = 0;
+      let halfDayLeaveLabel: string | undefined = undefined;
+
+      // Detect whether an approved leave on this date is Full-Day or Half-Day
+      const leaveNotes = (realLeave as any)?.rejection_reason || (realLeave as any)?.reason || (realLeave as any)?.notes || '';
+      const halfDayPortion: 'full' | 'first_half' | 'second_half' = !realLeave
+        ? 'full'
+        : (realLeave as any).day_portion === 'first_half' || leaveNotes.includes('[Half Day: First Half]')
+          ? 'first_half'
+          : (realLeave as any).day_portion === 'second_half' || leaveNotes.includes('[Half Day: Second Half]')
+            ? 'second_half'
+            : Number((realLeave as any).duration_days) === 0.5
+              ? 'first_half'
+              : 'full';
+
+      const isHalfDayLeave = Boolean(realLeave && halfDayPortion !== 'full');
+      if (isHalfDayLeave) {
+        halfDayLeaveLabel = halfDayPortion === 'first_half' ? '½ Day (1st Half)' : '½ Day (2nd Half)';
+      }
 
       if (publicHoliday) {
         status = 'holiday';
         clockInText = 'OFF (Paid)';
         clockOutText = 'OFF (Paid)';
         shiftDurationText = 'Paid Holiday';
-      } else if (realLeave) {
+      } else if (realLeave && !isHalfDayLeave) {
         status = 'leave';
         const leaveLabel = realLeave.leave_type || realLeave.type || 'Approved Leave';
         clockInText = `Leave (${leaveLabel})`;
@@ -241,18 +259,26 @@ export function EmployeeAttendanceTimesheet({
         const rawStatus = (realLog.status || '').toLowerCase();
         const isInLate = rawStatus.includes('late');
 
+        const [startH, startM] = (dayResolved.start || '08:30').split(':').map(Number);
+        const [endH, endM] = (dayResolved.end || '18:00').split(':').map(Number);
+        const startTotalMins = (startH || 8) * 60 + (startM || 30);
+        const endTotalMins = (endH || 18) * 60 + (endM || 0);
+        const shiftLenMins = Math.max(60, endTotalMins - startTotalMins);
+        const effectiveStartMins = (isHalfDayLeave && halfDayPortion === 'first_half')
+          ? startTotalMins + Math.floor(shiftLenMins / 2)
+          : startTotalMins;
+
         if (realLog.clock_in_time) {
           const inDate = new Date(realLog.clock_in_time);
           clockInText = inDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-          const [targetH, targetM] = (dayResolved.start || '08:30').split(':').map(Number);
           const scheduledStartToday = new Date(inDate);
-          scheduledStartToday.setHours(targetH || 8, targetM || 30, 0, 0);
+          scheduledStartToday.setHours(Math.floor(effectiveStartMins / 60), effectiveStartMins % 60, 0, 0);
 
           const diffMins = Math.floor((inDate.getTime() - scheduledStartToday.getTime()) / (1000 * 60));
 
           // 15-Minute Grace Period:
-          // Arrivals within 15 minutes of shift start are excused as 'present' (On Time)
+          // Arrivals within 15 minutes of shift start (or midpoint on 1st-half leave) are excused as 'present' (On Time)
           if (diffMins > 15) {
             status = 'late';
             lateMinutes = diffMins;
@@ -261,7 +287,7 @@ export function EmployeeAttendanceTimesheet({
             lateMinutes = 0;
           }
         } else {
-          status = isInLate ? 'late' : 'present';
+          status = (isInLate && !isHalfDayLeave) ? 'late' : 'present';
           clockInText = dayResolved.start ? `${dayResolved.start} AM` : '08:30 AM';
         }
 
@@ -283,9 +309,10 @@ export function EmployeeAttendanceTimesheet({
             }
 
             // Flexible Workday Target:
-            // If totalMinutesWorked reaches the required shift hours, confirm the status as 'present' (Completed Shift / On Time)
+            // If totalMinutesWorked reaches the required shift hours (or half on half-day leave), confirm as 'present'
             const isAsasComp = (companyName || '').toLowerCase().includes('asas') || (companyName || '').toLowerCase().includes('sanad');
-            const targetMins = dayResolved.targetMinutes || (isAsasComp ? 510 : 480);
+            const baseTargetMins = dayResolved.targetMinutes || (isAsasComp ? 510 : 480);
+            const targetMins = isHalfDayLeave ? Math.floor(baseTargetMins / 2) : baseTargetMins;
             if (totalMinutesWorked >= targetMins) {
               status = 'present';
             }
@@ -309,6 +336,12 @@ export function EmployeeAttendanceTimesheet({
             shiftDurationText = 'Incomplete';
           }
         }
+      } else if (realLeave && isHalfDayLeave) {
+        status = 'leave';
+        const leaveLabel = realLeave.leave_type || realLeave.type || 'Leave';
+        clockInText = `${halfDayLeaveLabel} (${leaveLabel})`;
+        clockOutText = `${halfDayLeaveLabel} (${leaveLabel})`;
+        shiftDurationText = 'Approved ½ Day';
       } else if (isWeekend) {
         status = 'weekend';
         clockInText = 'Weekend Off';
@@ -349,6 +382,7 @@ export function EmployeeAttendanceTimesheet({
         shiftDurationText,
         totalMinutesWorked,
         lateMinutes,
+        halfDayLeaveLabel,
         holidayName: publicHoliday?.name,
         holidayType: publicHoliday?.type || 'National',
         holidayNotes: publicHoliday?.notes
@@ -749,6 +783,11 @@ export function EmployeeAttendanceTimesheet({
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                               {t('lateWarning')} {log.lateMinutes > 0 ? `(${log.lateMinutes}${t('minutes')})` : ''}
+                            </span>
+                          )}
+                          {log.halfDayLeaveLabel && log.status !== 'leave' && (
+                            <span className="ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30">
+                              {log.halfDayLeaveLabel}
                             </span>
                           )}
                           {log.status === 'absent' && (
