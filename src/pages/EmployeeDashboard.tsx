@@ -33,65 +33,26 @@ export function EmployeeDashboard() {
   const [isCheckedIn, setIsCheckedIn] = useState(false);
   const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [justSynced, setJustSynced] = useState(false);
-  const [syncVersion, setSyncVersion] = useState(0);
   const [companySchedule, setCompanySchedule] = useState<CompanyShiftSchedule | null>(null);
 
   const handleHardRefresh = async () => {
-    if (isSyncing) return;
     setIsSyncing(true);
     try {
       invalidateEmployeeCache();
       invalidateCompanyCache();
 
-      // Silently check for Service Worker update in background without reloading the page
+      // Check for Service Worker update safely without deleting Workbox precache
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-        navigator.serviceWorker.getRegistrations()
-          .then(regs => Promise.all(regs.map(r => r.update().catch(() => {}))))
-          .catch(() => {});
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        for (const reg of registrations) {
+          await reg.update();
+        }
       }
-
-      const tasks: Promise<any>[] = [loadEmployeeLeaves()];
-      if (profile?.id) {
-        tasks.push(
-          getTodayAttendanceLogFromDb(profile.id).then(log => {
-            if (log && log.clock_in_time) {
-              const inDate = new Date(log.clock_in_time);
-              setFirstCheckInTime(inDate);
-              if (!log.clock_out_time) {
-                setIsCheckedIn(true);
-                setCurrentSessionStart(inDate);
-                localStorage.setItem(`osan_punch_${profile.id}`, JSON.stringify({ isCheckedIn: true, checkInTime: log.clock_in_time }));
-              } else {
-                const outDate = new Date(log.clock_out_time);
-                setIsCheckedIn(false);
-                setCurrentSessionStart(null);
-                setSessions([{
-                  id: 'today-log',
-                  checkIn: inDate,
-                  checkOut: outDate,
-                  durationMs: Math.max(0, outDate.getTime() - inDate.getTime())
-                }]);
-                localStorage.setItem(`osan_punch_${profile.id}`, JSON.stringify({ isCheckedIn: false }));
-              }
-            }
-          }).catch(() => {})
-        );
-      }
-
-      const compKey = profile?.company_id || profile?.company;
-      if (compKey) {
-        tasks.push(getCompanySettings(compKey).then(setSettings).catch(() => {}));
-      }
-
-      await Promise.all(tasks);
-      setSyncVersion(v => v + 1);
-      setJustSynced(true);
-      setTimeout(() => setJustSynced(false), 2000);
+      setTimeout(() => {
+        window.location.reload();
+      }, 350);
     } catch (e) {
-      console.warn('Cloud sync error:', e);
-    } finally {
-      setIsSyncing(false);
+      window.location.reload();
     }
   };
 
@@ -1046,7 +1007,7 @@ export function EmployeeDashboard() {
             title="Live Sync: Refresh attendance and cloud profile data"
           >
             <RefreshCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">{isSyncing ? t('syncing') : justSynced ? 'Synced ✓' : t('syncData')}</span>
+            <span className="hidden sm:inline">{isSyncing ? t('syncing') : t('syncData')}</span>
           </button>
 
           {('documentPictureInPicture' in window) && (
@@ -1121,7 +1082,6 @@ export function EmployeeDashboard() {
         ) : (
           profile && (
             <EmployeeAttendanceTimesheet
-              key={syncVersion}
               userId={profile.id}
               userName={profile.name}
               nationality={profile.nationality}
