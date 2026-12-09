@@ -17,6 +17,8 @@ export function DashboardLayout({ children, title, links }: DashboardLayoutProps
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [justSynced, setJustSynced] = useState(false);
+  const [syncVersion, setSyncVersion] = useState(0);
   const [isCollapsed, setIsCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
       return window.innerWidth < 1280;
@@ -25,25 +27,28 @@ export function DashboardLayout({ children, title, links }: DashboardLayoutProps
   });
 
   const handleHardRefresh = async () => {
+    if (isSyncing) return;
     setIsSyncing(true);
     try {
       invalidateEmployeeCache();
       invalidateCompanyCache();
 
-      // Update Service Worker registration safely without deleting Workbox precache
+      // Silently check for Service Worker updates in background without reloading the page
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-        const registrations = await navigator.serviceWorker.getRegistrations();
-        for (const reg of registrations) {
-          await reg.update();
-        }
+        navigator.serviceWorker.getRegistrations()
+          .then(regs => Promise.all(regs.map(r => r.update().catch(() => {}))))
+          .catch(() => {});
       }
 
-      setTimeout(() => {
-        window.location.reload();
-      }, 350);
+      // Remount active route content in-memory so all live Supabase queries re-fetch cleanly
+      setSyncVersion(v => v + 1);
+      window.dispatchEvent(new CustomEvent('osan_cloud_sync'));
+      setJustSynced(true);
+      setTimeout(() => setJustSynced(false), 2000);
     } catch (e) {
-      console.warn('Hard refresh error:', e);
-      window.location.reload();
+      console.warn('Cloud sync error:', e);
+    } finally {
+      setTimeout(() => setIsSyncing(false), 350);
     }
   };
 
@@ -303,16 +308,16 @@ export function DashboardLayout({ children, title, links }: DashboardLayoutProps
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {/* 1-Tap Hard Refresh & Cloud Sync button */}
+            {/* 1-Tap Cloud Sync button */}
             <button
               type="button"
               onClick={handleHardRefresh}
               disabled={isSyncing}
               className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 disabled:opacity-50"
-              title="Hard Refresh & Cloud Sync: Bypasses tablet cache and reloads live cloud data"
+              title="Live Cloud Sync: Refreshes live data from Supabase without reloading the window"
             >
               <RefreshCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">{isSyncing ? 'Syncing...' : 'Sync Data'}</span>
+              <span className="hidden sm:inline">{isSyncing ? 'Syncing...' : justSynced ? 'Synced ✓' : 'Sync Data'}</span>
             </button>
 
             <ThemeToggle />
@@ -321,7 +326,7 @@ export function DashboardLayout({ children, title, links }: DashboardLayoutProps
 
         {/* Dynamic Responsive Viewport Container */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-5 md:p-6 lg:p-8 relative bg-slate-50 dark:bg-background transition-colors duration-300">
-          <div className="max-w-7xl mx-auto w-full">
+          <div key={syncVersion} className="max-w-7xl mx-auto w-full">
             {children || <Outlet />}
           </div>
         </div>
