@@ -22,6 +22,7 @@ import {
   getCompanies
 } from '../../lib/databaseService';
 import { supabase } from '../../lib/supabase';
+import { getShiftScheduleForDate } from '../../lib/attendanceRules';
 import { isDatePublicHoliday, getPublicHolidays, syncPublicHolidaysFromDb, type PublicHoliday } from '../../lib/holidayService';
 import {
   sendEmployeeWhatsAppInvite,
@@ -786,8 +787,17 @@ export function HrEmployeeProfile() {
     const dateStr = `${selectedYear}-${mStr}-${dStr}`;
 
     const isOmani = employee?.nationality === 'OMAN' || employee?.nationality === 'Omani';
-    const dayOfWeek = dateObj.getDay();
-    const isWeekend = isOmani ? (dayOfWeek === 5 || dayOfWeek === 6) : (dayOfWeek === 5);
+    const empCompany = companiesList.find(
+      c => c.id === employee?.company_id || c.name.toLowerCase() === (employee?.company || '').toLowerCase()
+    );
+    const dayResolved = getShiftScheduleForDate(
+      dateObj,
+      employee?.nationality || 'Expat',
+      empCompany?.shift_schedule || empCompany?.shiftSchedule,
+      isOmani ? empCompany?.omani_shift_start : empCompany?.expat_shift_start,
+      isOmani ? empCompany?.omani_shift_end : empCompany?.expat_shift_end
+    );
+    const isWeekend = dayResolved.isOff;
 
     const publicHoliday = isDatePublicHoliday(dateStr, holidays);
     const isFuture = dateStr > todayStr;
@@ -820,12 +830,24 @@ export function HrEmployeeProfile() {
     let totalMinutesWorked = 0;
     let lateMinutes = 0;
 
+    const leaveNotes = (realLeave as any)?.notes || (realLeave as any)?.rejection_reason || (realLeave as any)?.reason || '';
+    const halfDayPortion: 'full' | 'first_half' | 'second_half' = !realLeave
+      ? 'full'
+      : (realLeave as any).dayPortion === 'first_half' || (realLeave as any).day_portion === 'first_half' || leaveNotes.includes('[Half Day: First Half]')
+        ? 'first_half'
+        : (realLeave as any).dayPortion === 'second_half' || (realLeave as any).day_portion === 'second_half' || leaveNotes.includes('[Half Day: Second Half]')
+          ? 'second_half'
+          : Number((realLeave as any).durationDays ?? (realLeave as any).duration_days) === 0.5
+            ? 'first_half'
+            : 'full';
+    const isHalfDayLeave = Boolean(realLeave && halfDayPortion !== 'full');
+
     if (publicHoliday) {
       status = 'holiday';
       clockInText = 'OFF (Paid)';
       clockOutText = 'OFF (Paid)';
       shiftDurationText = 'Paid Holiday';
-    } else if (realLeave) {
+    } else if (realLeave && !isHalfDayLeave) {
       status = 'leave';
       clockInText = `Leave (${realLeave.type || realLeave.leaveType || 'Approved'})`;
       clockOutText = `Leave (${realLeave.type || realLeave.leaveType || 'Approved'})`;
@@ -836,10 +858,18 @@ export function HrEmployeeProfile() {
         clockInText = inDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
         const isAsas = (employee?.company || '').toLowerCase().includes('asas') || (employee?.company || '').toLowerCase().includes('sanad');
-        const schedH = isAsas ? 8 : 8;
-        const schedM = isAsas ? 0 : 30;
+        const defaultStart = isAsas ? '08:00' : '08:30';
+        const [startH, startM] = (dayResolved.start && dayResolved.start !== '--:--' ? dayResolved.start : defaultStart).split(':').map(Number);
+        const [endH, endM] = (dayResolved.end && dayResolved.end !== '--:--' ? dayResolved.end : '18:00').split(':').map(Number);
+        const startTotalMins = (startH || 8) * 60 + (startM || 0);
+        const endTotalMins = (endH || 18) * 60 + (endM || 0);
+        const shiftLenMins = Math.max(60, endTotalMins - startTotalMins);
+        const effectiveStartMins = (isHalfDayLeave && halfDayPortion === 'first_half')
+          ? startTotalMins + Math.floor(shiftLenMins / 2)
+          : startTotalMins;
+
         const scheduledTime = new Date(inDate);
-        scheduledTime.setHours(schedH, schedM, 0, 0);
+        scheduledTime.setHours(Math.floor(effectiveStartMins / 60), effectiveStartMins % 60, 0, 0);
 
         const diffMins = Math.round((inDate.getTime() - scheduledTime.getTime()) / (1000 * 60));
 
@@ -854,8 +884,8 @@ export function HrEmployeeProfile() {
         }
       } else {
         const rawStatus = (realLog.status || '').toLowerCase();
-        status = rawStatus.includes('late') ? 'late' : 'present';
-        clockInText = '08:00 AM';
+        status = (rawStatus.includes('late') && !isHalfDayLeave) ? 'late' : 'present';
+        clockInText = dayResolved.start && dayResolved.start !== '--:--' ? dayResolved.start : '08:30 AM';
       }
 
       if (realLog.clock_out_time) {
