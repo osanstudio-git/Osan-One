@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import { X, FileCheck, Upload, Loader2 } from 'lucide-react';
-import type { CompanyDocument } from '../../types';
+import type { Company, CompanyDocument } from '../../types';
 import { readFileAsDataUrl, upsertCompanyDocument } from '../../lib/fleetService';
 
 interface CompanyDocumentModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSaved: () => void;
-  companyId: string;
+  companyId?: string;
+  companies?: Company[];
   editingDoc?: CompanyDocument | null;
 }
 
@@ -27,11 +28,14 @@ export function CompanyDocumentModal({
   onClose,
   onSaved,
   companyId,
+  companies = [],
   editingDoc
 }: CompanyDocumentModalProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [customType, setCustomType] = useState('');
   const [form, setForm] = useState({
+    company_id: '',
     document_name: '',
     document_type: DOC_TYPES[0],
     document_number: '',
@@ -45,9 +49,12 @@ export function CompanyDocumentModal({
     if (!isOpen) return;
     setError(null);
     if (editingDoc) {
+      const isPreset = DOC_TYPES.includes(editingDoc.document_type);
+      setCustomType(isPreset ? '' : (editingDoc.document_type || ''));
       setForm({
+        company_id: editingDoc.company_id || companyId || companies[0]?.id || '',
         document_name: editingDoc.document_name || '',
-        document_type: editingDoc.document_type || DOC_TYPES[0],
+        document_type: isPreset ? editingDoc.document_type : '__custom__',
         document_number: editingDoc.document_number || '',
         issue_date: editingDoc.issue_date ? editingDoc.issue_date.split('T')[0] : '',
         expiry_date: editingDoc.expiry_date ? editingDoc.expiry_date.split('T')[0] : '',
@@ -55,7 +62,9 @@ export function CompanyDocumentModal({
         notes: editingDoc.notes || '',
       });
     } else {
+      setCustomType('');
       setForm({
+        company_id: companyId || companies[0]?.id || '',
         document_name: '',
         document_type: DOC_TYPES[0],
         document_number: '',
@@ -65,7 +74,7 @@ export function CompanyDocumentModal({
         notes: '',
       });
     }
-  }, [isOpen, editingDoc]);
+  }, [isOpen, editingDoc, companyId, companies]);
 
   if (!isOpen) return null;
 
@@ -82,9 +91,11 @@ export function CompanyDocumentModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const docName = form.document_name.trim() || form.document_type;
-    if (!companyId || !docName) {
-      setError('Document name is required.');
+    const effectiveCompanyId = companyId || form.company_id;
+    const effectiveType = form.document_type === '__custom__' ? customType.trim() : form.document_type;
+    const docName = form.document_name.trim() || effectiveType;
+    if (!effectiveCompanyId || !effectiveType || !docName) {
+      setError('Company, document type, and document name are required.');
       return;
     }
     setSaving(true);
@@ -92,9 +103,9 @@ export function CompanyDocumentModal({
     try {
       const res = await upsertCompanyDocument({
         id: editingDoc?.id,
-        company_id: companyId,
+        company_id: effectiveCompanyId,
         document_name: docName,
-        document_type: form.document_type,
+        document_type: effectiveType,
         document_number: form.document_number,
         issue_date: form.issue_date || undefined,
         expiry_date: form.expiry_date || undefined,
@@ -145,9 +156,28 @@ export function CompanyDocumentModal({
             </div>
           )}
 
+          {!companyId && companies.length > 0 && (
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1">
+                Company Entity *
+              </label>
+              <select
+                value={form.company_id}
+                onChange={(e) => setForm({ ...form, company_id: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-primary"
+                required
+              >
+                <option value="">Select Company</option>
+                {companies.map(c => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1">
-              Document Type
+              Document Type *
             </label>
             <select
               value={form.document_type}
@@ -157,8 +187,25 @@ export function CompanyDocumentModal({
               {DOC_TYPES.map(t => (
                 <option key={t} value={t}>{t}</option>
               ))}
+              <option value="__custom__">+ Custom Document Type...</option>
             </select>
           </div>
+
+          {form.document_type === '__custom__' && (
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 mb-1">
+                Custom Document Type *
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Signboard Permit, ISO Certificate..."
+                value={customType}
+                onChange={(e) => setCustomType(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-primary"
+                required
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

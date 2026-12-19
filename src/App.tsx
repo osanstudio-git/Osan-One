@@ -7,7 +7,7 @@ import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { InstallPrompt } from './components/pwa/InstallPrompt';
 import { OfflineBanner } from './components/pwa/OfflineBanner';
 import { DashboardLayout } from './components/layout/DashboardLayout';
-import { AlertCircle, Users, CalendarX, MapPin, Building2, LayoutDashboard, FileSpreadsheet, Loader2, Car, RefreshCw } from 'lucide-react';
+import { AlertCircle, Users, CalendarX, MapPin, Building2, LayoutDashboard, FileSpreadsheet, Loader2, Car, RefreshCw, FileCheck } from 'lucide-react';
 
 // Auto-retry lazy module imports once and hard-refresh once if a stale PWA chunk fails
 function lazyWithRetry<T extends ComponentType<any>>(
@@ -101,6 +101,7 @@ const HrOverview = lazyWithRetry(() => import('./pages/hr/HrOverview').then(m =>
 const HrExceptions = lazyWithRetry(() => import('./pages/hr/HrExceptions').then(m => ({ default: m.HrExceptions })));
 const HrCompanies = lazyWithRetry(() => import('./pages/hr/HrCompanies').then(m => ({ default: m.HrCompanies })));
 const HrCompanyProfile = lazyWithRetry(() => import('./pages/hr/HrCompanyProfile').then(m => ({ default: m.HrCompanyProfile })));
+const HrCompanyDocuments = lazyWithRetry(() => import('./pages/hr/HrCompanyDocuments').then(m => ({ default: m.HrCompanyDocuments })));
 const HrVehicles = lazyWithRetry(() => import('./pages/hr/HrVehicles').then(m => ({ default: m.HrVehicles })));
 const HrDirectory = lazyWithRetry(() => import('./pages/hr/HrDirectory').then(m => ({ default: m.HrDirectory })));
 const HrEmployeeProfile = lazyWithRetry(() => import('./pages/hr/HrEmployeeProfile').then(m => ({ default: m.HrEmployeeProfile })));
@@ -122,6 +123,7 @@ const hrLinks = [
   { label: 'Overview', path: '/hr/overview', icon: LayoutDashboard },
   { label: 'Exceptions', path: '/hr/exceptions', icon: AlertCircle },
   { label: 'Companies', path: '/hr/companies', icon: Building2 },
+  { label: 'Company Docs', path: '/hr/company-documents', icon: FileCheck },
   { label: 'Vehicles', path: '/hr/vehicles', icon: Car },
   { label: 'Directory', path: '/hr/directory', icon: Users },
   { label: 'Leaves', path: '/hr/leaves', icon: CalendarX },
@@ -154,6 +156,7 @@ function App() {
                         <Route path="exceptions" element={<HrExceptions />} />
                         <Route path="companies" element={<HrCompanies />} />
                         <Route path="company/:id" element={<HrCompanyProfile />} />
+                        <Route path="company-documents" element={<HrCompanyDocuments />} />
                         <Route path="vehicles" element={<HrVehicles />} />
                         <Route path="directory" element={<HrDirectory />} />
                         <Route path="employee/:id" element={<HrEmployeeProfile />} />
